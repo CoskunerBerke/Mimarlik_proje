@@ -45,6 +45,14 @@ import { TerrainSoil3DBlock } from './components/TerrainSoil3DBlock';
 import { Viewport3D } from './components/Viewport3D';
 import { InteractiveBuildingDesigner } from './components/InteractiveBuildingDesigner';
 import { OrientationCompass2D } from './components/OrientationCompass2D';
+import { ParametricMassingStudio } from './components/ParametricMassingStudio';
+import {
+  buildParametricMassing,
+  DEFAULT_PARAMETRIC_CONFIG,
+  ParametricArchetypeKey,
+  ParametricMassingConfig,
+} from './engine/parametricMassingEngine';
+import { generateAiArchitecturalMassing } from './engine/aiMassingService';
 import {
   computeHygroThermalAndOrientation,
   computeLiveMassingMetrics,
@@ -215,6 +223,12 @@ export const App: React.FC = () => {
     'Yalın Soyut Kütle Etüdü'
   );
   const [appliedPromptNotes, setAppliedPromptNotes] = useState<string[]>([]);
+  const [parametricConfig, setParametricConfig] = useState<ParametricMassingConfig>(
+    DEFAULT_PARAMETRIC_CONFIG
+  );
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiProviderLabel, setAiProviderLabel] = useState<string | null>(null);
+  const [aiWarning, setAiWarning] = useState<string | null>(null);
   const [epwLoading, setEpwLoading] = useState(false);
   const [activeEpwBadge, setActiveEpwBadge] = useState<string | null>(null);
   const [selectedBlockId, setSelectedBlockId] = useState<string | null>(null);
@@ -410,21 +424,72 @@ export const App: React.FC = () => {
     return () => window.clearTimeout(timer);
   }, [locationText, lockedLocation]);
 
-  // Otomatik moddayken program ölçeği veya kütle/oryantasyon komutu değiştiğinde 3D soyut kütleyi anında yenile
+  // Yeni lokasyon, program türü veya hedef m² değiştiğinde parametrik/iklim başlangıç kütlesini güncelle
   useEffect(() => {
     if (!bundle || studioMode !== 'auto') return;
-    const generated = buildRealisticArchitecturalMassing(
-      funcKey,
-      bundle.cityProfile,
-      targetAreaM2,
-      userBuildingPrompt
-    );
+    const generated =
+      userBuildingPrompt.trim().length > 0 && parametricConfig.archetype === 'auto_climate'
+        ? buildRealisticArchitecturalMassing(
+            funcKey,
+            bundle.cityProfile,
+            targetAreaM2,
+            userBuildingPrompt
+          )
+        : buildParametricMassing(parametricConfig, bundle.cityProfile, funcKey, targetAreaM2);
     replaceBlocksClean(generated.blocks, generated.blocks[0]?.id ?? null);
     setGeneratedCourtyardM2(generated.courtyardAreaM2);
     setGeneratedOrientationDeg(generated.orientationDeg);
     setGeneratedSummaryTitle(generated.summaryTitle);
     setAppliedPromptNotes(generated.appliedNotes);
-  }, [bundle, funcKey, targetAreaM2, userBuildingPrompt, studioMode, replaceBlocksClean]);
+    setAiProviderLabel('Parametrik Kütle Stüdyosu');
+    setAiWarning(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bundle, funcKey, targetAreaM2]);
+
+  const handleParametricChange = useCallback(
+    (nextCfg: ParametricMassingConfig) => {
+      setParametricConfig(nextCfg);
+      setStudioMode('auto');
+      setAiWarning(null);
+      setAiProviderLabel('Parametrik Kütle Stüdyosu');
+      if (!bundle) return;
+      const res = buildParametricMassing(nextCfg, bundle.cityProfile, funcKey, targetAreaM2);
+      setBlocks(res.blocks);
+      setSelectedBlockId(res.blocks[0]?.id ?? null);
+      setGeneratedCourtyardM2(res.courtyardAreaM2);
+      setGeneratedOrientationDeg(res.orientationDeg);
+      setGeneratedSummaryTitle(res.summaryTitle);
+      setAppliedPromptNotes(res.appliedNotes);
+    },
+    [bundle, funcKey, targetAreaM2, setBlocks]
+  );
+
+  const handleSubmitAiPrompt = useCallback(async () => {
+    if (!bundle || userBuildingPrompt.trim().length < 2) return;
+    setAiLoading(true);
+    setAiWarning(null);
+    setStudioMode('auto');
+    try {
+      const res = await generateAiArchitecturalMassing({
+        prompt: userBuildingPrompt,
+        funcKey,
+        city: bundle.cityProfile,
+        targetAreaM2,
+        site: DEFAULT_SITE,
+        prevailingWindLabel: bundle.climateEvidence.annualWindRose[0]?.name ?? 'KD (Poyraz)',
+      });
+      setBlocks(res.blocks);
+      setSelectedBlockId(res.blocks[0]?.id ?? null);
+      setGeneratedCourtyardM2(res.courtyardAreaM2);
+      setGeneratedOrientationDeg(res.orientationDeg);
+      setGeneratedSummaryTitle(res.summaryTitle);
+      setAppliedPromptNotes(res.appliedNotes);
+      setAiProviderLabel(res.providerLabel);
+      setAiWarning(res.warningMessage ?? null);
+    } finally {
+      setAiLoading(false);
+    }
+  }, [bundle, userBuildingPrompt, funcKey, targetAreaM2, setBlocks]);
 
   const handleSelectFunction = (nextKey: BuildingFunctionKey) => {
     setFuncKey(nextKey);
@@ -1354,21 +1419,19 @@ ${nearestOb ? `- **En Yakın Resmi Climate.OneBuilding.Org İstasyonu:** ${neare
             onDropProjectFile={handleProjectFileDrop}
             onSwitchPdfPage={handlePdfPageSwitch}
             onResetToAutoBuilding={() => {
-              setStudioMode('auto');
-              const generated = buildRealisticArchitecturalMassing(
-                funcKey,
-                bundle.cityProfile,
-                targetAreaM2,
-                userBuildingPrompt
-              );
-              setBlocks(generated.blocks);
-              setSelectedBlockId(generated.blocks[0]?.id ?? null);
+              setUserBuildingPrompt('');
+              handleParametricChange({ ...DEFAULT_PARAMETRIC_CONFIG, archetype: 'auto_climate' });
             }}
             userBuildingPrompt={userBuildingPrompt}
             setUserBuildingPrompt={(val) => {
-              setStudioMode('auto');
               setUserBuildingPrompt(val);
             }}
+            parametricConfig={parametricConfig}
+            onChangeParametricConfig={handleParametricChange}
+            onSubmitAiPrompt={handleSubmitAiPrompt}
+            aiLoading={aiLoading}
+            aiProviderLabel={aiProviderLabel}
+            aiWarning={aiWarning}
             appliedPromptNotes={appliedPromptNotes}
             generatedSummaryTitle={generatedSummaryTitle}
             generatedCourtyardM2={generatedCourtyardM2}
@@ -1383,21 +1446,16 @@ ${nearestOb ? `- **En Yakın Resmi Climate.OneBuilding.Org İstasyonu:** ${neare
             recommendations={recommendations}
             activeTypologyKey={activeTypologyKey}
             onSelectTypology={(key) => {
-              setStudioMode('auto');
               setActiveTypologyKey(key);
-              if (key === 'l_shield') {
-                setUserBuildingPrompt('L formunda rüzgar kalkanı oluşturan 2 kanatlı yalın kütle');
-              } else if (key === 'courtyard') {
-                setUserBuildingPrompt('Merkezi avlulu 4 kanatlı kompakt kütle');
-              } else if (key === 'compact_prism') {
-                setUserBuildingPrompt('Kompakt tek prizma kütle');
-              } else if (key === 'staggered_pavilion') {
-                setUserBuildingPrompt('Rüzgar koridorlu ayrık geçirgen 3 kütle');
-              } else if (key === 'linear_ew') {
-                setUserBuildingPrompt('Doğu-batı ekseninde uzanan tek yalın lineer kütle');
-              } else {
-                setUserBuildingPrompt('Güneye açılan U formunda güneye alçalan kademeli kütle');
-              }
+              const archMap: Record<MassTypologyKey, ParametricArchetypeKey> = {
+                l_shield: 'l_shape',
+                courtyard: 'courtyard',
+                compact_prism: 'linear',
+                staggered_pavilion: 'porous',
+                linear_ew: 'linear',
+                u_court: 'u_shape',
+              };
+              handleParametricChange({ ...parametricConfig, archetype: archMap[key] ?? 'u_shape' });
             }}
             blocks={blocks}
             setBlocks={setBlocks}
@@ -1493,6 +1551,12 @@ interface ReportSectionsProps {
   onResetToAutoBuilding: () => void;
   userBuildingPrompt: string;
   setUserBuildingPrompt: (v: string) => void;
+  parametricConfig: ParametricMassingConfig;
+  onChangeParametricConfig: (next: ParametricMassingConfig) => void;
+  onSubmitAiPrompt: () => void;
+  aiLoading: boolean;
+  aiProviderLabel: string | null;
+  aiWarning: string | null;
   appliedPromptNotes: string[];
   generatedSummaryTitle: string;
   generatedCourtyardM2: number;
@@ -1554,6 +1618,12 @@ const ReportSections: React.FC<ReportSectionsProps> = ({
   onResetToAutoBuilding,
   userBuildingPrompt,
   setUserBuildingPrompt,
+  parametricConfig,
+  onChangeParametricConfig,
+  onSubmitAiPrompt,
+  aiLoading,
+  aiProviderLabel,
+  aiWarning,
   appliedPromptNotes,
   generatedSummaryTitle,
   generatedCourtyardM2,
@@ -1663,7 +1733,6 @@ const ReportSections: React.FC<ReportSectionsProps> = ({
     evaluatedMaterials.find((e) => e.material.id === recommendedMaterialsMap.roof_finish)
       ?.material.colorHex ?? '#334155';
 
-  const activePresets = FUNCTION_DESIGN_PRESETS[funcKey] ?? [];
   const hygro = useMemo(
     () => computeHygroThermalAndOrientation(city, ce.annualWindRose),
     [city, ce.annualWindRose]
@@ -1898,77 +1967,21 @@ const ReportSections: React.FC<ReportSectionsProps> = ({
               </button>
             </div>
 
-            {/* MOD 01 PANELİ: YALIN SOYUT KÜTLE & ORYANTASYON KOMUTU */}
+            {/* MOD 01 PANELİ: HİBRİT GÖRSEL PARAMETRİK KÜTLE STÜDYOSU + GERÇEK GEMİNİ AI PROMPTU */}
             {studioMode === 'auto' && (
-              <div className="bg-[#FAF9F6] border border-stone-300 p-4 space-y-3 text-xs">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="font-bold text-[#181816]">
-                    Soyut Kütle Düzeni ve Yönelim Komutu — Aktif Şema:{' '}
-                    <span className="text-[#C85A17]">{generatedSummaryTitle}</span>
-                  </div>
-                  {userBuildingPrompt.trim() !== '' && (
-                    <button
-                      type="button"
-                      onClick={() => setUserBuildingPrompt('')}
-                      className="text-stone-600 hover:text-stone-900 underline font-medium"
-                    >
-                      İklim Otomatik Kütlesine Sıfırla
-                    </button>
-                  )}
-                </div>
-
-                {activePresets.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5">
-                    {activePresets.map((preset) => {
-                      const isActive = userBuildingPrompt.trim() === preset.promptText.trim();
-                      return (
-                        <button
-                          key={preset.id}
-                          type="button"
-                          onClick={() => setUserBuildingPrompt(preset.promptText)}
-                          className={`px-2.5 py-1.5 font-semibold border transition ${
-                            isActive
-                              ? 'bg-[#181816] text-white border-[#181816]'
-                              : 'bg-white text-stone-700 border-stone-300 hover:border-[#181816]'
-                          }`}
-                        >
-                          {preset.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-
-                <input
-                  type="text"
-                  value={userBuildingPrompt}
-                  onChange={(e) => setUserBuildingPrompt(e.target.value)}
-                  placeholder={PROMPT_PLACEHOLDER_DEFAULT}
-                  className="w-full bg-white border border-stone-300 px-3.5 py-2.5 text-xs sm:text-sm focus:outline-none focus:border-[#181816]"
-                />
-
-                {appliedPromptNotes.length > 0 ? (
-                  <div className="bg-white border border-stone-200 px-3 py-2 text-[11px] font-medium flex flex-wrap gap-x-4 gap-y-1">
-                    {appliedPromptNotes.map((note, idx) => (
-                      <span
-                        key={idx}
-                        className={note.startsWith('Uyarı:') ? 'text-amber-700' : 'text-[#15803D]'}
-                      >
-                        {note.startsWith('Uyarı:') ? '!' : '✓'} {note}
-                      </span>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="text-[11px] text-stone-600">
-                    Örnek komutlar: <strong>"M tipi bina"</strong> ·{' '}
-                    <strong>"E planlı 4 katlı kütle"</strong> ·{' '}
-                    <strong>"Y tipi 3 kollu kütle"</strong> ·{' '}
-                    <strong>"Hilal / yay şeklinde kütle"</strong> ·{' '}
-                    <strong>"Güneydoğuya 25 derece dönük 3 paralel kademeli kütle"</strong> ·{' '}
-                    <strong>"Köprülü portal kütle"</strong>
-                  </div>
-                )}
-              </div>
+              <ParametricMassingStudio
+                config={parametricConfig}
+                onChangeConfig={onChangeParametricConfig}
+                aiPromptText={userBuildingPrompt}
+                onChangeAiPromptText={setUserBuildingPrompt}
+                onSubmitAiPrompt={onSubmitAiPrompt}
+                aiLoading={aiLoading}
+                aiProviderLabel={aiProviderLabel}
+                aiWarning={aiWarning}
+                activeSummaryTitle={generatedSummaryTitle}
+                appliedNotes={appliedPromptNotes}
+                onResetToAuto={onResetToAutoBuilding}
+              />
             )}
 
             {/* CANLI KÜTLESEL FİZİK METRİKLERİ ŞERİDİ (S/V, EN/BOY, TABAN, AZİMUT) */}
