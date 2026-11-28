@@ -1190,7 +1190,7 @@ ${nearestOb ? `- **En Yakın Resmi Climate.OneBuilding.Org İstasyonu:** ${neare
             />
 
             <p className="text-[11px] text-stone-600 leading-relaxed">
-              Kütle adedini ve şemasını (<em>tek lineer prizma, 3 ayrık rüzgar koridorlu kütle, 2 paralel blok, L / U / H / T / Z kütle, merkezi avlu, baza + kule</em>), kat kademesini (<em>Z+3 kat, güneye alçalan, kuzeyde 5 güneyde 2 kat, pilotis, 2 bodrum</em>) ve yönelimi (<em>güneydoğuya 20°, kuzey-güney eksen, rüzgara paralel, 28x12m</em>) doğrudan yazabilirsiniz.
+              Tüm harf ve geometrik kütle şemalarını (<em>M, W, E, F, C, L, U, H, T, Z, S, N, V, Y, X, A, K, O tipi; üçgen, hilal/yay, dairesel halka, köprülü portal, ziggurat, 3 paralel blok, 4 ayrık kütle, baza + kule</em>), kat kademesini (<em>Z+3 kat, güneye alçalan, kuzeyde 5 güneyde 2 kat, pilotis, 2 bodrum</em>) ve yönelimi (<em>güneydoğuya 20°, kuzey-güney eksen, rüzgara paralel, 28x12m</em>) doğrudan yazabilirsiniz.
             </p>
           </div>
 
@@ -1948,18 +1948,24 @@ const ReportSections: React.FC<ReportSectionsProps> = ({
                 />
 
                 {appliedPromptNotes.length > 0 ? (
-                  <div className="bg-white border border-stone-200 px-3 py-2 text-[11px] text-[#15803D] font-medium flex flex-wrap gap-x-4 gap-y-1">
+                  <div className="bg-white border border-stone-200 px-3 py-2 text-[11px] font-medium flex flex-wrap gap-x-4 gap-y-1">
                     {appliedPromptNotes.map((note, idx) => (
-                      <span key={idx}>✓ {note}</span>
+                      <span
+                        key={idx}
+                        className={note.startsWith('Uyarı:') ? 'text-amber-700' : 'text-[#15803D]'}
+                      >
+                        {note.startsWith('Uyarı:') ? '!' : '✓'} {note}
+                      </span>
                     ))}
                   </div>
                 ) : (
                   <div className="text-[11px] text-stone-600">
-                    Örnek komutlar: <strong>"3 ayrık rüzgar koridorlu kütle"</strong> ·{' '}
-                    <strong>"Güneydoğuya 20 derece dönük 2 paralel blok"</strong> ·{' '}
-                    <strong>"Kuzeyde 5 güneyde 2 katlı U kütle"</strong> ·{' '}
-                    <strong>"Z+3 kat H planlı kütle"</strong> ·{' '}
-                    <strong>"Pilotis üzerinde 28x11m tek lineer prizma"</strong>
+                    Örnek komutlar: <strong>"M tipi bina"</strong> ·{' '}
+                    <strong>"E planlı 4 katlı kütle"</strong> ·{' '}
+                    <strong>"Y tipi 3 kollu kütle"</strong> ·{' '}
+                    <strong>"Hilal / yay şeklinde kütle"</strong> ·{' '}
+                    <strong>"Güneydoğuya 25 derece dönük 3 paralel kademeli kütle"</strong> ·{' '}
+                    <strong>"Köprülü portal kütle"</strong>
                   </div>
                 )}
               </div>

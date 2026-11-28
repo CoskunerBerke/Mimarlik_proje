@@ -71,23 +71,37 @@ const ROLE_COLORS: Record<SpaceZoneRole, string> = {
 
 function createCompassLabelSprite(text: string, bgHex: string, textHex = '#FFFFFF'): THREE.Sprite {
   const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 96;
+  const measureCtx = canvas.getContext('2d')!;
+  const fontSpec = 'bold 30px "JetBrains Mono", monospace';
+  measureCtx.font = fontSpec;
+  const textWidth = Math.ceil(measureCtx.measureText(text).width);
+  const canvasW = Math.max(220, textWidth + 56);
+  const canvasH = 76;
+
+  canvas.width = canvasW;
+  canvas.height = canvasH;
   const ctx = canvas.getContext('2d')!;
   ctx.fillStyle = bgHex;
   ctx.beginPath();
-  ctx.roundRect(12, 12, 232, 72, 8);
+  ctx.roundRect(8, 8, canvasW - 16, canvasH - 16, 8);
   ctx.fill();
-  ctx.font = 'bold 34px "JetBrains Mono", monospace';
+  ctx.font = fontSpec;
   ctx.fillStyle = textHex;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(text, 128, 49);
+  ctx.fillText(text, canvasW / 2, canvasH / 2 + 1);
 
   const tex = new THREE.CanvasTexture(canvas);
-  const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
+  tex.anisotropy = 4;
+  const mat = new THREE.SpriteMaterial({
+    map: tex,
+    transparent: true,
+    depthTest: true,
+    depthWrite: false,
+  });
   const sprite = new THREE.Sprite(mat);
-  sprite.scale.set(9.5, 3.6, 1);
+  const worldH = 3.0;
+  sprite.scale.set((canvasW / canvasH) * worldH, worldH, 1);
   return sprite;
 }
 
@@ -732,11 +746,15 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     controls.target.set(0, 6, 0);
     controlsRef.current = controls;
 
-    // Gökyüzü yayılı ışık (HemisphereLight) + Güneş Işığı (DirectionalLight)
-    const hemiLight = new THREE.HemisphereLight(0xf8fafc, 0xd6d3c9, 0.72);
+    // Müze / Stüdyo Maket Aydınlatması: Kuzey gölge cephesini koyu griye boğmayan yumuşak gökyüzü dolgu ışığı
+    const hemiLight = new THREE.HemisphereLight(0xffffff, 0xe4e0d8, 1.08);
     scene.add(hemiLight);
 
-    const sunLight = new THREE.DirectionalLight(0xfff5e0, 1.95);
+    const fillLight = new THREE.DirectionalLight(0xf1f5f9, 0.52);
+    fillLight.position.set(-55, 52, -68);
+    scene.add(fillLight);
+
+    const sunLight = new THREE.DirectionalLight(0xfff7e6, 1.72);
     sunLight.castShadow = true;
     const shadowRes = isMobileScreen ? 1024 : 2048;
     sunLight.shadow.mapSize.width = shadowRes;
@@ -959,12 +977,11 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       `OPTİMUM EKSEN (${optFacadeAzimuth}°)`,
       '#15803D'
     );
-    const endWx = (axisHalfSpan + 6) * cosRec;
-    const endWz = -(axisHalfSpan + 6) * sinRec;
-    optAxisSprite.scale.set(8.6, 3.1, 1);
+    const endWx = (axisHalfSpan + 7) * cosRec;
+    const endWz = -(axisHalfSpan + 7) * sinRec;
     optAxisSprite.position.set(
       endWx,
-      sampleTerrainDeltaY(endWx, endWz, terrainCfg) + 2.1,
+      sampleTerrainDeltaY(endWx, endWz, terrainCfg) + 2.4,
       endWz
     );
     massRoot.add(optAxisSprite);

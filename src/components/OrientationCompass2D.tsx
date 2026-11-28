@@ -224,7 +224,7 @@ export const OrientationCompass2D: React.FC<OrientationCompass2DProps> = ({
                 return (
                   <g
                     key={b.id}
-                    transform={`rotate(${-b.rotationDeg}, ${(b.x * massScale).toFixed(1)}, ${(
+                    transform={`rotate(${b.rotationDeg}, ${(b.x * massScale).toFixed(1)}, ${(
                       b.z * massScale
                     ).toFixed(1)})`}
                   >
