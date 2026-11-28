@@ -166,26 +166,26 @@ export const InteractiveBuildingDesigner: React.FC<InteractiveBuildingDesignerPr
         const cz = Number(((dragState.startZ + dragState.curZ) / 2).toFixed(2));
         const newBlk: MassBlock = {
           id: `custom_${Date.now().toString().slice(-4)}`,
-          label: `Bina Bloğu #${blocks.length + 1}`,
+          label: `Soyut Kütle #${blocks.length + 1}`,
           role: 'primary_living',
           x: cx,
           z: cz,
           width: Number(w.toFixed(1)),
           depth: Number(d.toFixed(1)),
           floors: defaultDrawFloors,
-          floorHeight: 3.3,
+          floorHeight: 3.4,
           rotationDeg: 0,
-          roofType: 'gable',
-          roofPitchDeg: 22,
+          roofType: 'flat_abstract',
+          roofPitchDeg: 0,
           secondaryPitchDeg: 85,
-          overhangSouthM: 1.0,
+          overhangSouthM: 0,
           sawtoothCount: 3,
-          skylightRatio: 0.25,
+          skylightRatio: 0,
           ridgeDirection: w >= d ? 'EW' : 'NS',
           hasPvPanels: false,
-          glazingStyle: 'punched',
-          customWallHex: '#EAE5DA',
-          customRoofHex: '#475569',
+          glazingStyle: 'abstract_solid',
+          customWallHex: '#F2EFE9',
+          customRoofHex: '#E4E0D6',
         };
         setBlocks((prev) => [...prev, newBlk]);
         onSelectBlock(newBlk.id);
@@ -207,18 +207,18 @@ export const InteractiveBuildingDesigner: React.FC<InteractiveBuildingDesignerPr
       floors: preset.floors ?? defaultDrawFloors,
       floorHeight: preset.floorHeight ?? 3.3,
       rotationDeg: 0,
-      roofType: preset.roofType ?? 'gable',
-      roofPitchDeg: preset.roofPitchDeg ?? 24,
+      roofType: preset.roofType ?? 'flat_abstract',
+      roofPitchDeg: preset.roofPitchDeg ?? 0,
       secondaryPitchDeg: 85,
-      overhangSouthM: preset.overhangSouthM ?? 1.0,
+      overhangSouthM: preset.overhangSouthM ?? 0,
       sawtoothCount: 3,
-      skylightRatio: 0.25,
+      skylightRatio: 0,
       ridgeDirection: preset.width >= preset.depth ? 'EW' : 'NS',
       hasPvPanels: false,
       specialFeature: preset.specialFeature,
-      glazingStyle: preset.glazingStyle ?? 'punched',
-      customWallHex: preset.customWallHex ?? '#EAE5DA',
-      customRoofHex: preset.customRoofHex ?? '#475569',
+      glazingStyle: preset.glazingStyle ?? 'abstract_solid',
+      customWallHex: preset.customWallHex ?? '#F2EFE9',
+      customRoofHex: preset.customRoofHex ?? '#E4E0D6',
     };
     setBlocks((prev) => [...prev, nextBlk]);
     onSelectBlock(nextBlk.id);
@@ -364,35 +364,33 @@ export const InteractiveBuildingDesigner: React.FC<InteractiveBuildingDesignerPr
         </div>
       </div>
 
-      {/* Tek Tıkla Hazır Mimari Parça Kütüphanesi */}
+      {/* Tek Tıkla Soyut Kütle Kütüphanesi */}
       <div className="flex flex-wrap items-center gap-1.5">
-        <span className="font-semibold text-stone-600 mr-1">Hazır Parça Ekle:</span>
+        <span className="font-semibold text-stone-600 mr-1">Soyut Kütle Ekle:</span>
         <button
           type="button"
           onClick={() =>
             addQuickPiece({
-              label: 'Ana Yaşam / Derslik Bloğu',
-              width: 20,
-              depth: 11,
+              label: 'Lineer Ana Kütle',
+              width: 24,
+              depth: 10.5,
               floors: 3,
-              roofType: 'gable',
-              customWallHex: '#EFECE4',
+              role: 'primary_living',
             })
           }
           className="px-2 py-1 bg-white border border-stone-300 hover:border-[#181816] font-medium flex items-center gap-1"
         >
-          <Plus className="w-3 h-3 text-[#C85A17]" /> Ana Blok
+          <Plus className="w-3 h-3 text-[#C85A17]" /> Lineer Kütle
         </button>
         <button
           type="button"
           onClick={() =>
             addQuickPiece({
-              label: 'Yan Kanat (L/U Kolu)',
-              width: 11,
-              depth: 16,
+              label: 'Yan Kanat Kütlesi',
+              width: 10.5,
+              depth: 18,
               floors: 3,
-              roofType: 'mono_pitch',
-              customWallHex: '#E5DFD3',
+              role: 'north_daylight',
             })
           }
           className="px-2 py-1 bg-white border border-stone-300 hover:border-[#181816] font-medium flex items-center gap-1"
@@ -403,93 +401,61 @@ export const InteractiveBuildingDesigner: React.FC<InteractiveBuildingDesignerPr
           type="button"
           onClick={() =>
             addQuickPiece({
-              label: 'Camlı Giriş Fuayesi',
-              width: 12,
-              depth: 9,
+              label: 'Kompakt Kare Prizma',
+              width: 15,
+              depth: 15,
+              floors: 4,
+              role: 'social_atrium',
+            })
+          }
+          className="px-2 py-1 bg-white border border-stone-300 hover:border-[#181816] font-medium flex items-center gap-1"
+        >
+          <Plus className="w-3 h-3 text-[#C85A17]" /> Kompakt Prizma
+        </button>
+        <button
+          type="button"
+          onClick={() =>
+            addQuickPiece({
+              label: 'Yatay Baza Kütlesi',
+              width: 28,
+              depth: 20,
               floors: 2,
-              roofType: 'flat_green',
-              glazingStyle: 'curtain_wall',
-              specialFeature: 'entrance_canopy',
-              customWallHex: '#CBD5E1',
+              role: 'social_atrium',
             })
           }
           className="px-2 py-1 bg-white border border-stone-300 hover:border-[#181816] font-medium flex items-center gap-1"
         >
-          <Plus className="w-3 h-3 text-[#C85A17]" /> Cam Fuaye
+          <Plus className="w-3 h-3 text-[#C85A17]" /> Yatay Baza
         </button>
         <button
           type="button"
           onClick={() =>
             addQuickPiece({
-              label: 'Spor / Konferans Salonu',
-              width: 16,
-              depth: 22,
-              floors: 1,
-              floorHeight: 8.0,
-              roofType: 'barrel_vault',
-              glazingStyle: 'minimal_hall',
-              customWallHex: '#DFDBD0',
-            })
-          }
-          className="px-2 py-1 bg-white border border-stone-300 hover:border-[#181816] font-medium flex items-center gap-1"
-        >
-          <Plus className="w-3 h-3 text-[#C85A17]" /> Tonoz Salon
-        </button>
-        <button
-          type="button"
-          onClick={() =>
-            addQuickPiece({
-              label: 'Kubbeli Ana Salon',
-              width: 16,
-              depth: 16,
-              floors: 1,
-              floorHeight: 10.5,
-              roofType: 'dome',
-              roofPitchDeg: 35,
-              glazingStyle: 'arched_classic',
-              customWallHex: '#EAE3D2',
-            })
-          }
-          className="px-2 py-1 bg-white border border-stone-300 hover:border-[#181816] font-medium flex items-center gap-1"
-        >
-          <Plus className="w-3 h-3 text-[#C85A17]" /> Kubbeli Hacim
-        </button>
-        <button
-          type="button"
-          onClick={() =>
-            addQuickPiece({
-              label: 'Minare',
-              width: 3.2,
-              depth: 3.2,
-              floors: 1,
-              floorHeight: 26,
-              x: -12,
-              z: -6,
-              specialFeature: 'minaret',
-              customWallHex: '#EAE3D2',
-            })
-          }
-          className="px-2 py-1 bg-white border border-stone-300 hover:border-[#181816] font-medium flex items-center gap-1"
-        >
-          <Plus className="w-3 h-3 text-[#C85A17]" /> Minare
-        </button>
-        <button
-          type="button"
-          onClick={() =>
-            addQuickPiece({
-              label: 'Açık Yüzme Havuzu',
+              label: 'Dikey Kule Kütlesi',
               width: 13,
-              depth: 7.5,
-              floors: 1,
-              floorHeight: 0.5,
-              z: 12,
-              roofType: 'flat_green',
-              specialFeature: 'outdoor_pool',
+              depth: 13,
+              floors: 7,
+              role: 'primary_living',
             })
           }
           className="px-2 py-1 bg-white border border-stone-300 hover:border-[#181816] font-medium flex items-center gap-1"
         >
-          <Plus className="w-3 h-3 text-sky-600" /> Havuz
+          <Plus className="w-3 h-3 text-[#C85A17]" /> Dikey Kule
+        </button>
+        <button
+          type="button"
+          onClick={() =>
+            addQuickPiece({
+              label: 'Rüzgar / Batı Tampon Kütlesi',
+              width: 8.5,
+              depth: 16,
+              floors: 3,
+              role: 'service_buffer',
+            })
+          }
+          className="px-2 py-1 bg-white border border-stone-300 hover:border-[#181816] font-medium flex items-center gap-1"
+        >
+          <Plus className="w-3 h-3 text-[#C85A17]" /> Tampon Kütle
         </button>
       </div>
 

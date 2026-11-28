@@ -101,7 +101,10 @@ export type MassTypologyKey =
   | 'staggered_pavilion'
   | 'linear_ew';
 
+export type MassingVisualMode = 'abstract' | 'zoning' | 'schematic';
+
 export type RoofTypeKey =
+  | 'flat_abstract'
   | 'sawtooth'
   | 'mono_pitch'
   | 'asymmetric_gable'
@@ -145,7 +148,7 @@ export interface MassBlock {
   ridgeDirection: 'EW' | 'NS';
   hasPvPanels: boolean;
   specialFeature?: SpecialBlockFeature;
-  glazingStyle?: 'punched' | 'curtain_wall' | 'arched_classic' | 'minimal_hall';
+  glazingStyle?: 'abstract_solid' | 'punched' | 'curtain_wall' | 'arched_classic' | 'minimal_hall';
   customWallHex?: string;
   customRoofHex?: string;
 }

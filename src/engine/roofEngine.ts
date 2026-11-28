@@ -15,6 +15,14 @@ export interface RoofTypeMeta {
 }
 
 export const ROOF_TYPES_META: Record<RoofTypeKey, RoofTypeMeta> = {
+  flat_abstract: {
+    key: 'flat_abstract',
+    name: 'Yalın Soyut Kütle Üstü (0° Konsept Maket)',
+    shortName: 'Soyut Düz Kütle',
+    description:
+      'Erken tasarım evresinde nihai çatı/cephe detayını dikte etmeden salt kütle oryantasyonunu, doluluk-boşluk oranını ve güneş/rüzgar gölge izini etüt etmek için kullanılan soyut prizmatik üst yüzey.',
+    bestFor: 'Erken Evre Vaziyet, Kütle Oryantasyonu, Gölge ve Rüzgar Koridoru Etütleri',
+  },
   sawtooth: {
     key: 'sawtooth',
     name: 'Testere Dişi Kuzey Işıklığı (Sawtooth)',

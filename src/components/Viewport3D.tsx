@@ -5,6 +5,7 @@ import { OBJExporter } from 'three/examples/jsm/exporters/OBJExporter.js';
 import {
   CityClimateProfile,
   MassBlock,
+  MassingVisualMode,
   NeighborContextBlock,
   SeasonKey,
   SiteParameters,
@@ -46,6 +47,7 @@ interface Viewport3DProps {
   selectedBlockId: string | null;
   onSelectBlock: (id: string | null) => void;
   globalOrientationDeg: number;
+  recommendedOrientationDeg?: number;
   courtyardAreaM2: number;
   activeMaterialWallColor: string;
   activeMaterialRoofColor: string;
@@ -146,6 +148,19 @@ function buildParametricRoofGroup(
 
   const pitchRad = (Math.max(4, Math.min(50, block.roofPitchDeg)) * Math.PI) / 180;
   const overS = block.overhangSouthM;
+
+  if (block.roofType === 'flat_abstract') {
+    if (block.hasPvPanels) {
+      const pvStand = new THREE.Mesh(
+        new THREE.BoxGeometry(spanX * 0.68, 0.08, Math.min(2.4, spanZ * 0.42)),
+        pvMat
+      );
+      pvStand.position.set(0, 0.16, 0);
+      pvStand.rotation.x = 0.35;
+      innerHolder.add(pvStand);
+    }
+    return roofGroup;
+  }
 
   if (block.roofType === 'sawtooth') {
     const count = Math.max(2, Math.min(6, block.sawtoothCount));
@@ -618,6 +633,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   selectedBlockId,
   onSelectBlock,
   globalOrientationDeg,
+  recommendedOrientationDeg = 14,
   courtyardAreaM2,
   activeMaterialWallColor,
   activeMaterialRoofColor,
@@ -644,7 +660,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
 
   const [showSunPath, setShowSunPath] = useState(true);
   const [showWindFlow, setShowWindFlow] = useState(true);
-  const [colorMode, setColorMode] = useState<'role' | 'material'>('material');
+  const [visualMode, setVisualMode] = useState<MassingVisualMode>('abstract');
   const [isPlayingDay, setIsPlayingDay] = useState(false);
   const [isDraggingFile, setIsDraggingFile] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -908,14 +924,50 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     sbLine.computeLineDistances();
     massRoot.add(sbLine);
 
-    // B) Bina Kütle Grubu (Global Oryantasyon Döndürmeli + Eğimli Zemine Subasman/İstinat Oturtmalı)
-    const orientRad = (-globalOrientationDeg * Math.PI) / 180;
+    // B) Bina Kütle Grubu (Global Oryantasyon: +derece Güneyi Doğuya/GD'ye çevirir)
+    const orientRad = (globalOrientationDeg * Math.PI) / 180;
     const cosO = Math.cos(orientRad);
     const sinO = Math.sin(orientRad);
     const toWorldXZ = (lx: number, lz: number) => ({
       wx: lx * cosO + lz * sinO,
       wz: -lx * sinO + lz * cosO,
     });
+
+    // B0) Zeminde Önerilen Optimum Kütle Uzun Ekseni Kılavuzu (Soyut Oryantasyon Referansı)
+    const recRad = (recommendedOrientationDeg * Math.PI) / 180;
+    const cosRec = Math.cos(recRad);
+    const sinRec = Math.sin(recRad);
+    const recAxisPts: THREE.Vector3[] = [];
+    const axisHalfSpan = Math.max(site.parcelWidthM, site.parcelDepthM) * 0.56;
+    for (let s = -20; s <= 20; s++) {
+      const t = (s / 20) * axisHalfSpan;
+      const wx = t * cosRec;
+      const wz = -t * sinRec;
+      recAxisPts.push(
+        new THREE.Vector3(wx, sampleTerrainDeltaY(wx, wz, terrainCfg) + 0.34, wz)
+      );
+    }
+    const recAxisLine = new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints(recAxisPts),
+      new THREE.LineDashedMaterial({ color: 0x15803d, dashSize: 2.2, gapSize: 1.4 })
+    );
+    recAxisLine.computeLineDistances();
+    massRoot.add(recAxisLine);
+
+    const optFacadeAzimuth = (((180 - Math.round(recommendedOrientationDeg)) % 360) + 360) % 360;
+    const optAxisSprite = createCompassLabelSprite(
+      `OPTİMUM EKSEN (${optFacadeAzimuth}°)`,
+      '#15803D'
+    );
+    const endWx = (axisHalfSpan + 6) * cosRec;
+    const endWz = -(axisHalfSpan + 6) * sinRec;
+    optAxisSprite.scale.set(8.6, 3.1, 1);
+    optAxisSprite.position.set(
+      endWx,
+      sampleTerrainDeltaY(endWx, endWz, terrainCfg) + 2.1,
+      endWz
+    );
+    massRoot.add(optAxisSprite);
 
     const orientedBuildingGroup = new THREE.Group();
     orientedBuildingGroup.rotation.y = orientRad;
@@ -1023,47 +1075,68 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     }
 
     const showProceduralBlocks = !(imported3DModel && imported3DModel.hideGeneratedBlocks);
+    const isAbstractOrZoning = visualMode !== 'schematic';
 
-    // Avlu peyzaj zemini ve mimari ağaçlar
+    // Avlu izi: Soyut maket modunda çim/ağaç dikte etmeden yalın mimari avlu konturu göster
     const hasExplicitSadirvanOrPool = blocks.some(
       (b) => b.specialFeature === 'sadirvan' || b.specialFeature === 'outdoor_pool'
     );
     if (showProceduralBlocks && !planUnderlay && courtyardAreaM2 >= 60) {
       const centerTerrY = sampleTerrainDeltaY(0, 0, terrainCfg);
       const cSize = Math.min(22, Math.sqrt(courtyardAreaM2) * 0.65);
-      const lawnGeo = new THREE.BoxGeometry(cSize, 0.7, cSize * 0.85);
-      const lawnMat = new THREE.MeshStandardMaterial({
-        color: hasExplicitSadirvanOrPool ? 0xdad4c6 : 0x84a96b,
-        roughness: 0.92,
-      });
-      const lawn = new THREE.Mesh(lawnGeo, lawnMat);
-      lawn.position.set(0, centerTerrY + 0.04, 0);
-      lawn.receiveShadow = true;
-      orientedBuildingGroup.add(lawn);
+      if (isAbstractOrZoning) {
+        const courtFrameGeo = new THREE.BoxGeometry(cSize, 0.08, cSize * 0.85);
+        const courtFrame = new THREE.LineSegments(
+          new THREE.EdgesGeometry(courtFrameGeo),
+          new THREE.LineBasicMaterial({ color: 0x78716c })
+        );
+        courtFrame.position.set(0, centerTerrY + 0.22, 0);
+        orientedBuildingGroup.add(courtFrame);
+      } else {
+        const lawnGeo = new THREE.BoxGeometry(cSize, 0.7, cSize * 0.85);
+        const lawnMat = new THREE.MeshStandardMaterial({
+          color: hasExplicitSadirvanOrPool ? 0xdad4c6 : 0x84a96b,
+          roughness: 0.92,
+        });
+        const lawn = new THREE.Mesh(lawnGeo, lawnMat);
+        lawn.position.set(0, centerTerrY + 0.04, 0);
+        lawn.receiveShadow = true;
+        orientedBuildingGroup.add(lawn);
+      }
     }
 
-    // Parsel çeperine sade 3D mimari ağaçlar ekle (ölçek algısını güçlendirir)
-    const treeTrunkMat = new THREE.MeshStandardMaterial({ color: 0x6b4f3a, roughness: 0.9 });
-    const treeCrownMat = new THREE.MeshStandardMaterial({ color: 0x5c7c47, roughness: 0.85 });
-    const treeSpots: Array<[number, number]> = [
-      [-site.parcelWidthM * 0.41, site.parcelDepthM * 0.38],
-      [site.parcelWidthM * 0.41, site.parcelDepthM * 0.38],
-      [-site.parcelWidthM * 0.42, -site.parcelDepthM * 0.38],
-      [site.parcelWidthM * 0.42, -site.parcelDepthM * 0.38],
-    ];
-    for (const [tx, tz] of treeSpots) {
-      const ty = sampleTerrainDeltaY(tx, tz, terrainCfg);
-      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.3, 2.2, 7), treeTrunkMat);
-      trunk.position.set(tx, ty + 1.1, tz);
-      trunk.castShadow = true;
-      const crown = new THREE.Mesh(new THREE.SphereGeometry(1.85, 12, 10), treeCrownMat);
-      crown.position.set(tx, ty + 3.4, tz);
-      crown.scale.set(1, 1.25, 1);
-      crown.castShadow = true;
-      massRoot.add(trunk, crown);
+    // Yalnızca şematik detay modunda çevre ölçek ağaçları göster (Soyut kütle maketini sade bırak)
+    if (!isAbstractOrZoning) {
+      const treeTrunkMat = new THREE.MeshStandardMaterial({ color: 0x6b4f3a, roughness: 0.9 });
+      const treeCrownMat = new THREE.MeshStandardMaterial({ color: 0x5c7c47, roughness: 0.85 });
+      const treeSpots: Array<[number, number]> = [
+        [-site.parcelWidthM * 0.41, site.parcelDepthM * 0.38],
+        [site.parcelWidthM * 0.41, site.parcelDepthM * 0.38],
+        [-site.parcelWidthM * 0.42, -site.parcelDepthM * 0.38],
+        [site.parcelWidthM * 0.42, -site.parcelDepthM * 0.38],
+      ];
+      for (const [tx, tz] of treeSpots) {
+        const ty = sampleTerrainDeltaY(tx, tz, terrainCfg);
+        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.3, 2.2, 7), treeTrunkMat);
+        trunk.position.set(tx, ty + 1.1, tz);
+        trunk.castShadow = true;
+        const crown = new THREE.Mesh(new THREE.SphereGeometry(1.85, 12, 10), treeCrownMat);
+        crown.position.set(tx, ty + 3.4, tz);
+        crown.scale.set(1, 1.25, 1);
+        crown.castShadow = true;
+        massRoot.add(trunk, crown);
+      }
     }
 
-    // Her bir 3D Kütle Bloğu, Özel Mimari Elemanlar ve Parametrik Çatısı
+    const ABSTRACT_SHADES: Record<SpaceZoneRole, string> = {
+      primary_living: '#F4F2EC',
+      north_daylight: '#EAE6DC',
+      social_atrium: '#EFECE4',
+      service_buffer: '#DFDBD0',
+      circulation_core: '#D8D3C7',
+    };
+
+    // Her bir 3D Kütle Bloğu
     for (const b of showProceduralBlocks ? blocks : []) {
       const halfW = b.width / 2;
       const halfD = b.depth / 2;
@@ -1096,13 +1169,17 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       const isSelected = b.id === selectedBlockId;
 
       const baseColor =
-        colorMode === 'role'
-          ? ROLE_COLORS[b.role]
-          : b.customWallHex ?? activeMaterialWallColor;
+        visualMode === 'abstract'
+          ? ABSTRACT_SHADES[b.role]
+          : visualMode === 'zoning'
+            ? ROLE_COLORS[b.role]
+            : (b.customWallHex ?? activeMaterialWallColor);
       const roofColor =
-        colorMode === 'role'
-          ? '#334155'
-          : b.customRoofHex ?? activeMaterialRoofColor;
+        visualMode === 'abstract'
+          ? '#E4E0D6'
+          : visualMode === 'zoning'
+            ? ROLE_COLORS[b.role]
+            : (b.customRoofHex ?? activeMaterialRoofColor);
 
       // ÖZEL ELEMAN 0: YARI-AÇIK MİMARİ PERGOLA VERANDA (Duvar kutusu değil, gerçek açık kolonlu pergola!)
       if (b.specialFeature === 'pergola') {
@@ -1403,7 +1480,49 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       edges.position.y = totalH / 2;
       blockGroup.add(edges);
 
-      // Kat Döşeme Silmeleri, Gerçekçi Çerçeveli Pencereler, Balkonlar, Revaklar ve Giriş Saçağı
+      // SOYUT KÜTLE MAKETİ VEYA ZON DİYAGRAMI MODU: Cephe/pencere/balkon dikte etmeden salt mimari hacim ve kat izi
+      if (isAbstractOrZoning || b.glazingStyle === 'abstract_solid') {
+        const scoreLineMat = new THREE.LineBasicMaterial({
+          color: visualMode === 'zoning' ? 0x1c1917 : 0xa8a29e,
+          transparent: true,
+          opacity: visualMode === 'zoning' ? 0.35 : 0.55,
+        });
+        for (let f = 1; f < b.floors; f++) {
+          const yFloor = f * b.floorHeight;
+          const loopPts = [
+            new THREE.Vector3(-b.width / 2 - 0.02, yFloor, -b.depth / 2 - 0.02),
+            new THREE.Vector3(b.width / 2 + 0.02, yFloor, -b.depth / 2 - 0.02),
+            new THREE.Vector3(b.width / 2 + 0.02, yFloor, b.depth / 2 + 0.02),
+            new THREE.Vector3(-b.width / 2 - 0.02, yFloor, b.depth / 2 + 0.02),
+            new THREE.Vector3(-b.width / 2 - 0.02, yFloor, -b.depth / 2 - 0.02),
+          ];
+          blockGroup.add(
+            new THREE.Line(new THREE.BufferGeometry().setFromPoints(loopPts), scoreLineMat)
+          );
+        }
+
+        if (isSelected) {
+          const selRingGeo = new THREE.BoxGeometry(b.width + 1.2, 0.18, b.depth + 1.2);
+          const selRing = new THREE.LineSegments(
+            new THREE.EdgesGeometry(selRingGeo),
+            new THREE.LineBasicMaterial({ color: 0xc85a17 })
+          );
+          selRing.position.y = 0.12;
+          blockGroup.add(selRing);
+        }
+
+        // Soyut modda yalnızca kullanıcı özellikle eğimli bir çatı seçtiyse yalın maket çatısını göster
+        if (b.roofType !== 'flat_abstract') {
+          const roofGrp = buildParametricRoofGroup(b, baseColor, roofColor);
+          blockGroup.add(roofGrp);
+        }
+
+        orientedBuildingGroup.add(blockGroup);
+        selectableMeshesRef.current.push({ mesh: blockGroup, blockId: b.id });
+        continue;
+      }
+
+      // ŞEMATİK DETAY MODU: Kat Döşeme Silmeleri, Pencereler, Balkonlar, Revaklar ve Giriş Saçağı
       const slabMat = new THREE.MeshStandardMaterial({ color: 0xd6d3cb, roughness: 0.7 });
       const mullionMat = new THREE.MeshStandardMaterial({ color: 0x27272a, roughness: 0.5 });
       const winGlassMat = new THREE.MeshStandardMaterial({
@@ -1655,8 +1774,9 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     site,
     selectedBlockId,
     globalOrientationDeg,
+    recommendedOrientationDeg,
     courtyardAreaM2,
-    colorMode,
+    visualMode,
     activeMaterialWallColor,
     activeMaterialRoofColor,
     terrainGrid3x3M,
@@ -1930,19 +2050,45 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
             Rüzgar
           </button>
 
-          <button
-            type="button"
-            onClick={() => setColorMode((m) => (m === 'role' ? 'material' : 'role'))}
-            className="px-2.5 py-1.5 font-medium bg-white text-[#161615] border border-stone-300 hover:bg-stone-50 transition flex items-center gap-1 whitespace-nowrap"
-          >
-            <Layers className="w-3.5 h-3.5" />
-            <span className="sm:hidden">
-              {colorMode === 'material' ? 'Gerçekçi' : 'Zon Rengi'}
-            </span>
-            <span className="hidden sm:inline">
-              {colorMode === 'material' ? 'Görünüm: Gerçekçi Mimari' : 'Görünüm: Zon Diyagramı'}
-            </span>
-          </button>
+          <div className="flex items-center bg-white border border-stone-300 divide-x divide-stone-200">
+            <button
+              type="button"
+              onClick={() => setVisualMode('abstract')}
+              className={`px-2.5 py-1.5 font-semibold transition flex items-center gap-1 whitespace-nowrap ${
+                visualMode === 'abstract'
+                  ? 'bg-[#181816] text-white'
+                  : 'bg-white text-stone-700 hover:bg-stone-50'
+              }`}
+              title="Cephe veya pencere dikte etmeyen yalın soyut mimari maket görünümü"
+            >
+              <Layers className="w-3.5 h-3.5" />
+              Soyut Kütle
+            </button>
+            <button
+              type="button"
+              onClick={() => setVisualMode('zoning')}
+              className={`px-2.5 py-1.5 font-medium transition whitespace-nowrap ${
+                visualMode === 'zoning'
+                  ? 'bg-[#181816] text-white font-semibold'
+                  : 'bg-white text-stone-700 hover:bg-stone-50'
+              }`}
+              title="Güneş, kuzey ışığı ve rüzgar/batı tamponu kütle zonları"
+            >
+              Yönelim Zonları
+            </button>
+            <button
+              type="button"
+              onClick={() => setVisualMode('schematic')}
+              className={`px-2.5 py-1.5 font-medium transition whitespace-nowrap ${
+                visualMode === 'schematic'
+                  ? 'bg-[#181816] text-white font-semibold'
+                  : 'bg-white text-stone-700 hover:bg-stone-50'
+              }`}
+              title="İsteğe bağlı şematik cephe ve çatı kesiti"
+            >
+              Şematik
+            </button>
+          </div>
         </div>
 
         <div className="flex items-center bg-white border border-stone-300 divide-x divide-stone-200">
@@ -2026,39 +2172,42 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       {/* Alt Bilgi ve Renk Anlamları Çubuğu (Tuvalin Altında — Sıfır Çakışma) */}
       <div className="px-3 sm:px-3.5 py-2.5 bg-[#FAF9F6] border-t border-stone-200 space-y-2 text-xs safe-bottom-pad">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 font-semibold text-[#161615]">
+          <div className="flex flex-wrap items-center gap-2 font-semibold text-[#161615]">
             <Compass className="w-4 h-4 text-[#C85A17] shrink-0" />
             <span>
               {city.name} ·{' '}
               <strong className={isFlatSite ? 'text-[#15803D]' : 'text-[#C85A17]'}>
                 {isFlatSite
-                  ? `Düz Arazi (%${effectiveSlopePct} Eğim)`
-                  : `Eğimli Arazi (%${effectiveSlopePct} Eğim — Subasman Kademeli)`}
+                  ? `Düz Arazi (%${effectiveSlopePct})`
+                  : `Eğimli Arazi (%${effectiveSlopePct})`}
+              </strong>{' '}
+              · Ana Cephe:{' '}
+              <strong className="font-mono">
+                {(((180 - Math.round(globalOrientationDeg)) % 360) + 360) % 360}°
               </strong>{' '}
               · Güneş: {solarPos.isDaylight ? `${solarPos.altitudeDeg.toFixed(0)}°` : 'Gece'}
             </span>
           </div>
           <span className="text-[11px] text-stone-500">
-            Düzenlemek istediğiniz 3D bloğa dokunun / tıklayın
+            {visualMode === 'abstract'
+              ? 'Yalın Soyut Maket Modu (Yeşil eksen: İdeal uzun kütle doğrultusu)'
+              : 'Düzenlemek istediğiniz 3D kütleye dokunun / tıklayın'}
           </span>
         </div>
 
-        {colorMode === 'role' && (
+        {visualMode === 'zoning' && (
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-stone-700 pt-1 border-t border-stone-200">
             <span className="flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 inline-block bg-[#D97736]" /> Güney: Güneş Alan Odalar
+              <span className="w-2.5 h-2.5 inline-block bg-[#D97736]" /> Güney: Pasif Güneş Kazanım Kütlesi
             </span>
             <span className="flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 inline-block bg-[#3B82F6]" /> Kuzey: Aydınlık Atölye/Ofis
+              <span className="w-2.5 h-2.5 inline-block bg-[#3B82F6]" /> Kuzey: Homojen Günışığı Kütlesi
             </span>
             <span className="flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 inline-block bg-[#16A34A]" /> Merkez: Ortak Alan & Avlu
+              <span className="w-2.5 h-2.5 inline-block bg-[#16A34A]" /> Merkez: Geçiş / Rüzgar Koridoru Etkileşimi
             </span>
             <span className="flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 inline-block bg-[#64748B]" /> Batı/KB: Servis & Koridor
-            </span>
-            <span className="flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 inline-block bg-[#8C877E]" /> Gri Baza: Eğim Subasmanı / İstinat
+              <span className="w-2.5 h-2.5 inline-block bg-[#64748B]" /> Batı/KB: Isı & Rüzgar Tampon Kütlesi
             </span>
           </div>
         )}

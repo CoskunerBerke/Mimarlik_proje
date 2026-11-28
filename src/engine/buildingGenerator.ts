@@ -3,8 +3,10 @@ import {
   CityClimateProfile,
   MassBlock,
   RoofTypeKey,
+  SpaceZoneRole,
 } from '../types/architecture';
-import { recommendOptimalRoofForBlock } from './roofEngine';
+import { BUILDING_PROGRAMS } from '../data/programs';
+import { computeHygroThermalAndOrientation } from './hygroThermalEngine';
 
 export interface DesignPresetOption {
   id: string;
@@ -12,1559 +14,1146 @@ export interface DesignPresetOption {
   promptText: string;
 }
 
-export const FUNCTION_DESIGN_PRESETS: Record<BuildingFunctionKey, DesignPresetOption[]> = {
-  education: [
-    {
-      id: 'edu_u_gym',
-      label: 'U-Avlulu + Kapalı Spor Salonlu Lise',
-      promptText: '3 katlı, U şeklinde güneş avlulu, yanında kapalı spor salonu olan modern lise kampüsü',
-    },
-    {
-      id: 'edu_courtyard',
-      label: 'Merkezi İç Avlulu 4 Katlı Okul',
-      promptText: '4 katlı, ortası geniş iç avlulu, ahşap güneş kırıcılı eğitim binası',
-    },
-    {
-      id: 'edu_low_eco',
-      label: '2 Katlı Yatay Ekokampüs',
-      promptText: '2 katlı yatay yerleşimli, yeşil çatılı ve ahşap cepheli doğa dostu okul',
-    },
-    {
-      id: 'edu_compact',
-      label: 'Kompakt Kentsel Lise + Konferans',
-      promptText: '4 katlı kompakt blok ve bitişiğinde konferans salonu olan taş cepheli lise',
-    },
-  ],
-  religious: [
-    {
-      id: 'rel_classic_1',
-      label: 'Kubbeli & Şadırvan Avlulu Cami',
-      promptText: 'Merkezi kubbeli, revaklı şadırvan avlulu ve tek minareli taş cami',
-    },
-    {
-      id: 'rel_classic_2',
-      label: 'Çift Minareli Büyük Külliye Camisi',
-      promptText: 'Büyük kubbeli, çift minareli, geniş revaklı avlulu ve kütüphaneli cami külliyesi',
-    },
-    {
-      id: 'rel_modern',
-      label: 'Modern Çağdaş Mimarili Cami',
-      promptText: 'Modern prizmatik eğimli çatılı, tek zarif minareli, beyaz taş cepheli çağdaş cami',
-    },
-  ],
-  villa: [
-    {
-      id: 'vil_pool_l',
-      label: '2 Katlı L-Planlı & Havuzlu Villa',
-      promptText: '2 katlı, L şeklinde, güney terasında yüzme havuzu ve pergolası olan modern villa',
-    },
-    {
-      id: 'vil_stone_1',
-      label: 'Tek Katlı Taş Kırsal Ev',
-      promptText: 'Tek katlı, doğal taş cepheli, kiremit beşik çatılı ve verandalı müstakil ev',
-    },
-    {
-      id: 'vil_modern_flat',
-      label: 'Modern Teras Çatılı Cam Villa',
-      promptText: '2 katlı, düz teras çatılı, geniş cam cepheli modern ev',
-    },
-  ],
-  residential: [
-    {
-      id: 'res_court',
-      label: 'İç Bahçeli Balkonlu Konut Sitesi',
-      promptText: '4 katlı, balkonlu, ortasında ortak peyzaj avlusu olan konut blokları',
-    },
-    {
-      id: 'res_mid',
-      label: '6 Katlı Modern Apartman Bloğu',
-      promptText: '6 katlı, geniş güney balkonlu ve zemin giriş saçaklı modern apartman',
-    },
-    {
-      id: 'res_low',
-      label: '3 Katlı Kiremit Çatılı Aile Konutu',
-      promptText: '3 katlı, beşik çatılı, tuğla ve beyaz sıva cepheli sıcak konut yerleşimi',
-    },
-  ],
-  healthcare: [
-    {
-      id: 'med_podium',
-      label: 'Poliklinik Bazalı + Yatak Kuleli Hastane',
-      promptText: '2 katlı poliklinik bazası üzerinde 5 katlı hasta yatak bloğu ve şifa avlusu olan hastane',
-    },
-    {
-      id: 'med_low',
-      label: '2 Katlı Yatay Rehabilitasyon Kliniği',
-      promptText: '2 katlı, iç bahçeli, yeşil çatılı sakin poliklinik ve rehabilitasyon merkezi',
-    },
-  ],
-  sports: [
-    {
-      id: 'spt_vault',
-      label: 'Kemer Çatılı Kapalı Spor Salonu',
-      promptText: 'Geniş açıklıklı tonoz kemer çatılı ana spor holü ve camlı giriş fuayesi',
-    },
-    {
-      id: 'spt_pool',
-      label: 'Olimpik Yüzme Havuzu & Spor Kompleksi',
-      promptText: 'Tonoz çatılı kapalı yüzme havuzu, açık havuz terası ve fitness bloğu',
-    },
-  ],
-  hotel: [
-    {
-      id: 'htl_resort',
-      label: 'Avlulu & Havuzlu Butik Otel',
-      promptText: '3 katlı balkonlu U şeklinde oda kanatları ve ortada açık yüzme havuzlu butik otel',
-    },
-    {
-      id: 'htl_urban',
-      label: '5 Katlı Şehir Oteli + Teras Restoran',
-      promptText: '5 katlı modern cam cepheli şehir oteli ve zemin lobi bazası',
-    },
-  ],
-  kindergarten: [
-    {
-      id: 'knd_u',
-      label: 'Tek Katlı U-Oyun Avlulu Anaokulu',
-      promptText: 'Tek katlı, ahşap cepheli, U şeklinde güvenli orta oyun bahçeli anaokulu',
-    },
-    {
-      id: 'knd_2f',
-      label: '2 Katlı Kış Bahçeli Kreş',
-      promptText: '2 katlı, beşik çatılı ve aydınlık orta oyun avlulu kreş binası',
-    },
-  ],
-  dormitory: [
-    {
-      id: 'drm_u',
-      label: '4 Katlı U-Avlulu Öğrenci Yurdu',
-      promptText: '4 katlı, U şeklinde sosyal avlulu, etüt salonlu ve yemekhaneli öğrenci yurdu',
-    },
-    {
-      id: 'drm_blocks',
-      label: '2 Bloklu Kampüs Yurdu + Sosyal Merkez',
-      promptText: '5 katlı balkonlu yurt blokları ve ortada tek katlı sosyal yemekhane pavyonu',
-    },
-  ],
-  library: [
-    {
-      id: 'lib_saw',
-      label: 'Kuzey Işıklıklı Modern Kütüphane',
-      promptText: '3 katlı, testere dişi kuzey çatı ışıklıklı, okuma avlulu modern kütüphane',
-    },
-    {
-      id: 'lib_stone',
-      label: 'Merkezi Avlulu Taş Medyatek',
-      promptText: '2 katlı, merkezi sessiz okuma bahçeli, doğal taş cepheli kütüphane',
-    },
-  ],
-  cultural: [
-    {
-      id: 'cul_museum',
-      label: 'Testere Çatılı Müze + Oditoryum',
-      promptText: 'Kuzey ışıklıklı sergi salonları, cam fuaye ve sağır konferans/oditoryum salonu olan kültür merkezi',
-    },
-    {
-      id: 'cul_court',
-      label: 'Etkinlik Avlulu Sanat Merkezi',
-      promptText: '3 katlı, açık sergi avlulu ve geniş saçaklı çağdaş kültür merkezi',
-    },
-  ],
-  office: [
-    {
-      id: 'off_atrium',
-      label: '4 Katlı Atriumlu Teknokent Ofisi',
-      promptText: '4 katlı, cam cepheli, güneş kırıcılı ve orta avlulu Ar-Ge ofis binası',
-    },
-    {
-      id: 'off_tower',
-      label: '7 Katlı Kentsel İş Merkezi',
-      promptText: '7 katlı, yatay baza üzerinde yükselen modern ofis bloğu',
-    },
-  ],
-  commercial: [
-    {
-      id: 'com_bazaar',
-      label: '2 Katlı Revaklı Açık Çarşı & Gastronomi',
-      promptText: '2 katlı, revaklı avlu etrafında dükkanlar ve gölgeli restoran terasları olan çarşı',
-    },
-  ],
-  public_gov: [
-    {
-      id: 'gov_plaza',
-      label: 'Meydan Avlulu + Meclis Salonlu Belediye',
-      promptText: '4 katlı U-formlu hizmet binası ve önünde meclis/nikah salonu olan kamu yapısı',
-    },
-  ],
-  transport: [
-    {
-      id: 'trp_term',
-      label: 'Tonoz Çatılı Terminal + Peron Kanopisi',
-      promptText: 'Geniş kemer çatılı yolcu holü ve önünde uzun güneş panelli peron saçakları olan otogar',
-    },
-  ],
-  atelier: [
-    {
-      id: 'atl_shed',
-      label: 'Kuzey Işıklıklı Tasarım & Üretim Kampüsü',
-      promptText: 'Testere dişi çatılı yüksek üretim atölyesi ve önünde 2 katlı tasarım ofisi',
-    },
-  ],
-  industrial: [
-    {
-      id: 'ind_hall',
-      label: 'Geniş Açıklıklı Fabrika + İdari Ofis Bloğu',
-      promptText: 'Yüksek tavanlı testere çatılı üretim holü ve güney cephede 2 katlı idari ofis bloğu',
-    },
-  ],
-  agro: [
-    {
-      id: 'agr_winery',
-      label: 'Taş Mahzenli & Avlulu Zeytinyağı/Şarap İşliği',
-      promptText: 'Doğal taş cepheli üretim ve serin mahzen bloğu ile güneyde tadım terası olan tarım yapısı',
-    },
-  ],
-  mixed: [
-    {
-      id: 'mix_podium',
-      label: 'Zemin Çarşı Bazalı + Üst Konut/Ofis Blokları',
-      promptText: 'Zeminde revaklı ticari çarşı avlusu, üstte 4 katlı balkonlu konut ve ofis blokları',
-    },
-  ],
-  custom: [
-    {
-      id: 'cst_court',
-      label: 'Avlulu Çok Amaçlı Kampüs',
-      promptText: '3 katlı, U şeklinde iç avlulu, geniş saçaklı ve doğal taş/ahşap cepheli yapı',
-    },
-  ],
-};
-
-function makeBlk(
-  partial: Partial<MassBlock> & {
-    id: string;
-    label: string;
-    width: number;
-    depth: number;
-    floors: number;
-    floorHeight: number;
+/**
+ * Erken evre mimari stüdyo etüdü için tasarımı dikte etmeyen yalın kütlesel başlangıç şemaları.
+ * Tüm fonksiyon gruplarında soyut kütle oryantasyonu, doluluk-boşluk ve rüzgar/güneş ilişkisi odaklıdır.
+ */
+export const CONCEPTUAL_MASSING_PRESETS: DesignPresetOption[] = [
+  {
+    id: 'auto_climate',
+    label: 'İklim & Nem Verisine Göre İdeal Kütle',
+    promptText: '',
   },
-  city: CityClimateProfile,
-  funcKey: BuildingFunctionKey
-): MassBlock {
-  const base: MassBlock = {
-    id: partial.id,
-    label: partial.label,
-    role: partial.role ?? 'primary_living',
-    x: partial.x ?? 0,
-    z: partial.z ?? 0,
-    yOffsetM: partial.yOffsetM ?? 0,
-    basementFloors: partial.basementFloors ?? 0,
-    width: Number(partial.width.toFixed(1)),
-    depth: Number(partial.depth.toFixed(1)),
-    floors: Math.max(1, Math.round(partial.floors)),
-    floorHeight: partial.floorHeight,
-    rotationDeg: partial.rotationDeg ?? 0,
-    roofType: partial.roofType ?? 'gable',
-    roofPitchDeg: partial.roofPitchDeg ?? 24,
-    secondaryPitchDeg: partial.secondaryPitchDeg ?? 85,
-    overhangSouthM: partial.overhangSouthM ?? 1.0,
-    sawtoothCount: partial.sawtoothCount ?? 3,
-    skylightRatio: partial.skylightRatio ?? 0.25,
-    ridgeDirection: partial.ridgeDirection ?? (partial.width >= partial.depth ? 'EW' : 'NS'),
-    hasPvPanels: partial.hasPvPanels ?? false,
-    specialFeature: partial.specialFeature,
-    glazingStyle: partial.glazingStyle ?? 'punched',
-    customWallHex: partial.customWallHex,
-    customRoofHex: partial.customRoofHex,
+  {
+    id: 'linear_ew',
+    label: 'Tek Yalın Lineer Prizma (Maks. Güney)',
+    promptText: 'Doğu-batı ekseninde uzanan tek yalın lineer kütle',
+  },
+  {
+    id: 'porous_wind',
+    label: 'Rüzgar Koridorlu Ayrık 3 Kütle (Nemli İklim)',
+    promptText: 'Rüzgar koridorlu ayrık geçirgen 3 kütle',
+  },
+  {
+    id: 'l_shield',
+    label: 'L-Formu Rüzgar Kalkanı Kütle',
+    promptText: 'L formunda rüzgar kalkanı oluşturan 2 kanatlı yalın kütle',
+  },
+  {
+    id: 'u_solar',
+    label: 'Güneye Açılan U-Kütle (Kademeli)',
+    promptText: 'Güneye açılan U formunda güneye alçalan kademeli kütle',
+  },
+  {
+    id: 'courtyard_4',
+    label: 'Merkezi Avlulu 4 Kanatlı Kütle (Kurak İklim)',
+    promptText: 'Merkezi avlulu 4 kanatlı kompakt kütle',
+  },
+  {
+    id: 'parallel_stepped',
+    label: 'Güneye Alçalan 2 Paralel Çubuk Kütle',
+    promptText: 'Güneye doğru alçalan 2 paralel lineer kütle',
+  },
+  {
+    id: 'podium_tower',
+    label: 'Yatay Baza + Üst Kütle (Podyumlu)',
+    promptText: '2 katlı yatay baza üzerinde yükselen kule kütle',
+  },
+];
+
+export const FUNCTION_DESIGN_PRESETS: Partial<Record<BuildingFunctionKey, DesignPresetOption[]>> =
+  {
+    education: CONCEPTUAL_MASSING_PRESETS,
+    residential: CONCEPTUAL_MASSING_PRESETS,
+    villa: CONCEPTUAL_MASSING_PRESETS,
+    office: CONCEPTUAL_MASSING_PRESETS,
+    cultural: CONCEPTUAL_MASSING_PRESETS,
+    library: CONCEPTUAL_MASSING_PRESETS,
+    healthcare: CONCEPTUAL_MASSING_PRESETS,
+    hotel: CONCEPTUAL_MASSING_PRESETS,
+    dormitory: CONCEPTUAL_MASSING_PRESETS,
+    religious: CONCEPTUAL_MASSING_PRESETS,
+    sports: CONCEPTUAL_MASSING_PRESETS,
+    commercial: CONCEPTUAL_MASSING_PRESETS,
+    public_gov: CONCEPTUAL_MASSING_PRESETS,
+    atelier: CONCEPTUAL_MASSING_PRESETS,
+    industrial: CONCEPTUAL_MASSING_PRESETS,
+    mixed: CONCEPTUAL_MASSING_PRESETS,
+    kindergarten: CONCEPTUAL_MASSING_PRESETS,
+    transport: CONCEPTUAL_MASSING_PRESETS,
+    agro: CONCEPTUAL_MASSING_PRESETS,
+    custom: CONCEPTUAL_MASSING_PRESETS,
   };
 
-  if (!partial.roofType) {
-    const opt = recommendOptimalRoofForBlock(base, city, funcKey);
-    base.roofType = opt.roofType;
-    base.roofPitchDeg = opt.roofPitchDeg;
-    base.overhangSouthM = opt.overhangSouthM;
+export interface GeneratedBuildingResult {
+  blocks: MassBlock[];
+  courtyardAreaM2: number;
+  orientationDeg: number; // + değer Güneydoğuya (GD), - değer Güneybatıya (GB)
+  appliedNotes: string[];
+  summaryTitle: string;
+}
+
+type MassFormKind =
+  | 'single_linear'
+  | 'single_square'
+  | 'parallel_bars'
+  | 'porous_staggered'
+  | 'l_shape'
+  | 'u_shape'
+  | 'h_shape'
+  | 't_shape'
+  | 'z_shape'
+  | 'courtyard_ring'
+  | 'podium_tower'
+  | 'campus_cluster';
+
+const TR_NUM_WORDS: Record<string, number> = {
+  bir: 1,
+  tek: 1,
+  iki: 2,
+  ikiz: 2,
+  çift: 2,
+  cift: 2,
+  üç: 3,
+  uc: 3,
+  dört: 4,
+  dort: 4,
+  beş: 5,
+  bes: 5,
+  altı: 6,
+  alti: 6,
+  yedi: 7,
+  sekiz: 8,
+  dokuz: 9,
+  on: 10,
+};
+
+function normalizeTr(raw: string): string {
+  return raw
+    .toLocaleLowerCase('tr-TR')
+    .replace(/[’']/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function parseMassCount(text: string): number | null {
+  const massNoun = '(?:kütle|kutle|blok|parça|parca|hacim|pavyon|kanat|çubuk|cubuk)';
+  const adjGap =
+    '(?:(?!(?:kat\\w*|derece\\w*|bodrum\\w*|metre\\w*|m2|m²|\\d))[a-zçğıöşü-]+\\s+){0,4}';
+  const digitRe = new RegExp(
+    `(?:^|[\\s,.;-])(\\d{1,2})\\s*(?:adet\\s+)?${adjGap}${massNoun}`,
+    'i'
+  );
+  const dm = text.match(digitRe);
+  if (dm) {
+    const val = Number(dm[1]);
+    if (Number.isFinite(val) && val >= 1 && val <= 12) return val;
   }
-  return base;
+  for (const [word, num] of Object.entries(TR_NUM_WORDS)) {
+    const wordRe = new RegExp(
+      `(?:^|[\\s,.;-])${word}\\s+(?:adet\\s+)?${adjGap}${massNoun}`,
+      'i'
+    );
+    if (wordRe.test(text)) return num;
+  }
+  return null;
+}
+
+function parseWordOrDigitBefore(text: string, nounPattern: string): number | null {
+  const digitRe = new RegExp(`(\\d{1,2})\\s*(?:adet\\s*)?(?:${nounPattern})`, 'i');
+  const dm = text.match(digitRe);
+  if (dm) {
+    const val = Number(dm[1]);
+    if (Number.isFinite(val) && val >= 1) return val;
+  }
+  for (const [word, num] of Object.entries(TR_NUM_WORDS)) {
+    const wordRe = new RegExp(`(?:^|[\\s,.;-])${word}\\s+(?:adet\\s+)?(?:${nounPattern})`, 'i');
+    if (wordRe.test(text)) return num;
+  }
+  return null;
+}
+
+function makeAbstractBlk(cfg: {
+  id: string;
+  label: string;
+  role: SpaceZoneRole;
+  x: number;
+  z: number;
+  yOffsetM?: number;
+  basementFloors?: number;
+  width: number;
+  depth: number;
+  floors: number;
+  floorHeight: number;
+  rotationDeg?: number;
+  roofType?: RoofTypeKey;
+  roofPitchDeg?: number;
+}): MassBlock {
+  const w = Number(Math.max(4.5, Math.min(54, cfg.width)).toFixed(1));
+  const d = Number(Math.max(4.5, Math.min(48, cfg.depth)).toFixed(1));
+  return {
+    id: cfg.id,
+    label: cfg.label,
+    role: cfg.role,
+    x: Number(cfg.x.toFixed(1)),
+    z: Number(cfg.z.toFixed(1)),
+    yOffsetM: Number((cfg.yOffsetM ?? 0).toFixed(1)),
+    basementFloors: Math.max(0, Math.round(cfg.basementFloors ?? 0)),
+    width: w,
+    depth: d,
+    floors: Math.max(1, Math.min(18, Math.round(cfg.floors))),
+    floorHeight: Number(cfg.floorHeight.toFixed(2)),
+    rotationDeg: cfg.rotationDeg ?? 0,
+    roofType: cfg.roofType ?? 'flat_abstract',
+    roofPitchDeg: cfg.roofPitchDeg ?? 0,
+    secondaryPitchDeg: 85,
+    overhangSouthM: 0,
+    sawtoothCount: 3,
+    skylightRatio: 0,
+    ridgeDirection: w >= d ? 'EW' : 'NS',
+    hasPvPanels: false,
+    glazingStyle: 'abstract_solid',
+    customWallHex: '#F2EFE9',
+    customRoofHex: '#E4E0D6',
+  };
 }
 
 /**
- * Her bina türü için GERÇEKÇİ mimari oranlara, yüksekliğe ve özel elemanlara (kubbe, minare,
- * şadırvan, spor salonu tonozu, hastane bazası, villa verandası, apartman balkonu vb.) sahip
- * 3D kütle grubu ve kullanıcının yazdığı Türkçe açıklamaya göre özelleştirme üretir.
+ * Kullanıcının Türkçe kütle/oryantasyon tarifini (prompt) veya iklim + nem verisini esas alarak
+ * tasarımı dikte etmeyen, sıfır çakışmalı SOYUT MİMARİ KÜTLE ETÜDÜ üretir.
  */
 export function buildRealisticArchitecturalMassing(
   funcKey: BuildingFunctionKey,
   city: CityClimateProfile,
   targetAreaM2: number,
   userPrompt: string
-): {
-  blocks: MassBlock[];
-  courtyardAreaM2: number;
-  orientationDeg: number;
-  appliedNotes: string[];
-} {
-  const p = userPrompt.toLowerCase();
+): GeneratedBuildingResult {
+  const p = normalizeTr(userPrompt);
+  const hasPrompt = p.length > 0;
   const appliedNotes: string[] = [];
 
-  // 1. Kullanıcı metninden kat adedi yakalama ("4 katlı", "tek katlı", "iki katlı" vb.)
-  let promptFloors: number | null = null;
-  const numFloorMatch = p.match(/(\d+)\s*kat/);
-  if (numFloorMatch) {
-    promptFloors = Math.max(1, Math.min(12, Number(numFloorMatch[1])));
-  } else if (p.includes('tek kat')) {
-    promptFloors = 1;
-  } else if (p.includes('iki kat')) {
-    promptFloors = 2;
-  } else if (p.includes('üç kat')) {
-    promptFloors = 3;
-  } else if (p.includes('dört kat')) {
-    promptFloors = 4;
-  } else if (p.includes('beş kat')) {
-    promptFloors = 5;
-  }
-  if (promptFloors !== null) {
-    appliedNotes.push(`Kat yüksekliği isteğinize göre ${promptFloors} kat olarak ayarlandı.`);
+  const prog = BUILDING_PROGRAMS[funcKey];
+  const hygro = computeHygroThermalAndOrientation(city);
+  const fh = prog.defaultFloorHeightM || 3.4;
+
+  // =========================================================================
+  // 1. KAT SAYISI, KADEMELENME, BODRUM VE PİLOTİS ÇÖZÜMLEME
+  // =========================================================================
+  let baseFloors: number | null = null;
+
+  // "Z+3", "zemin + 4 kat", "z + 2" kalıbı (Türkiye mimarlık pratiği)
+  const zPlusMatch = p.match(/(?:z|zemin)\s*\+\s*(\d{1,2})/i);
+  if (zPlusMatch) {
+    baseFloors = Math.min(16, 1 + Number(zPlusMatch[1]));
+    appliedNotes.push(`Kat Kurgusu: Z+${zPlusMatch[1]} (${baseFloors} kat) uygulandı.`);
+  } else {
+    const parsedFl = parseWordOrDigitBefore(p, 'katl[ıi]|kat\\b');
+    if (parsedFl !== null) {
+      baseFloors = Math.min(16, Math.max(1, parsedFl));
+      appliedNotes.push(`Kat Sayısı: ${baseFloors} kat uygulandı.`);
+    } else if (p.includes('az kat') || p.includes('alçak') || p.includes('yatay')) {
+      baseFloors = 2;
+      appliedNotes.push('Yatay / az katlı (2 kat) kütle oranı seçildi.');
+    } else if (p.includes('yüksek kat') || p.includes('çok kat') || p.includes('dikey')) {
+      baseFloors = 7;
+      appliedNotes.push('Dikey / çok katlı (7 kat) kütle oranı seçildi.');
+    }
   }
 
-  // 2. Kullanıcı metninden cephe malzemesi / renk yakalama
-  let wallHexOverride: string | undefined;
-  let roofHexOverride: string | undefined;
-  if (p.includes('tuğla') || p.includes('terrakotta') || p.includes('kırmızı')) {
-    wallHexOverride = '#B65E45';
-    appliedNotes.push('Dış cephede pişmiş toprak / tuğla dokusu uygulandı.');
-  } else if (p.includes('ahşap')) {
-    wallHexOverride = '#C19363';
-    appliedNotes.push('Dış cephede doğal yapısal ahşap / güneş kırıcı dokusu uygulandı.');
-  } else if (p.includes('taş') || p.includes('bazalt') || p.includes('kalker')) {
-    wallHexOverride = p.includes('bazalt') ? '#57534E' : '#DDD6C5';
-    appliedNotes.push('Dış cephede yerel doğal taş dokusu uygulandı.');
-  } else if (p.includes('beyaz')) {
-    wallHexOverride = '#F5F4F0';
-    appliedNotes.push('Yüksek güneş yansıtıcılıklı beyaz mimari cephe uygulandı.');
-  } else if (/(?:^|[\s,])(?:cam|camlı)(?:\s+cephe|[\s,]|$)|giydirme/.test(p)) {
-    wallHexOverride = '#CBD5E1';
-    appliedNotes.push('Şeffaf modern giydirme cam cephe dili uygulandı.');
+  // Kuzey / Güney farklı kat kademelenmesi ("kuzeyde 5 güneyde 2 kat", "arkada 6 önde 3", "güneye alçalan")
+  let northFloorOverride: number | null = null;
+  let southFloorOverride: number | null = null;
+  const northFlMatch = p.match(/(?:kuzey\w*|arka\w*)\s*(\d{1,2})\s*kat/);
+  const southFlMatch = p.match(/(?:güney\w*|guney\w*|ön\w*|on\w*)\s*(\d{1,2})\s*kat/);
+  if (northFlMatch) northFloorOverride = Math.min(16, Math.max(1, Number(northFlMatch[1])));
+  if (southFlMatch) southFloorOverride = Math.min(16, Math.max(1, Number(southFlMatch[1])));
+
+  const wantsStepped =
+    p.includes('kademe') ||
+    p.includes('terasl') ||
+    p.includes('alçalan') ||
+    p.includes('alcalan') ||
+    p.includes('yükselen') ||
+    p.includes('farklı kat') ||
+    northFloorOverride !== null ||
+    southFloorOverride !== null;
+
+  if (wantsStepped && northFloorOverride === null && southFloorOverride === null) {
+    appliedNotes.push('Güneye doğru alçalan (kış güneşi alan) kademeli kat kurgusu uygulandı.');
   }
 
-  if (p.includes('kiremit')) {
-    roofHexOverride = '#A94A2E';
-    appliedNotes.push('Çatı kaplamasında geleneksel kiremit tonu seçildi.');
-  } else if (p.includes('kurşun') || p.includes('bakır')) {
-    roofHexOverride = '#475569';
-  }
-
-  // 3. Kullanıcı metninden çatı ve bodrum tercihi yakalama
-  let promptRoof: RoofTypeKey | null = null;
-  if (p.includes('yeşil çatı') || p.includes('bahçe çatı')) {
-    promptRoof = 'flat_green';
-    appliedNotes.push('İsteğinize göre ekstansif yeşil teras çatı uygulandı.');
-  } else if (p.includes('düz çatı') || p.includes('teras çatı') || p.includes('düz teras')) {
-    promptRoof = 'flat_terrace';
-    appliedNotes.push('Yalın parapetli düz teras çatı formu uygulandı.');
-  } else if (p.includes('beşik çatı') || p.includes('kiremit çatı')) {
-    promptRoof = 'gable';
-    appliedNotes.push('Eğimli beşik çatı formu uygulandı.');
-  } else if (p.includes('testere')) {
-    promptRoof = 'sawtooth';
-    appliedNotes.push('Testere dişi kuzey ışıklığı çatısı uygulandı.');
-  } else if (p.includes('tonoz') || p.includes('kemer')) {
-    promptRoof = 'barrel_vault';
-    appliedNotes.push('Geniş açıklıklı kemer/tonoz çatı örtüsü uygulandı.');
-  } else if (p.includes('tek eğim')) {
-    promptRoof = 'mono_pitch';
-    appliedNotes.push('Tek eğimli solar çatı uygulandı.');
-  }
-
-  // Bodrum / zemin altı kat yakalama ("2 bodrum", "bodrumlu", "zemin altı")
-  let promptBasements = 0;
-  const bsmMatch = p.match(/(\d+)\s*bodrum/);
-  if (bsmMatch) {
-    promptBasements = Math.min(4, Math.max(1, Number(bsmMatch[1])));
-    appliedNotes.push(`Zemin altına ${promptBasements} bodrum kat eklendi.`);
+  // Bodrum / Zemin Altı / Gömülü Kütle
+  let basementFloors = 0;
+  let globalYOffsetM = 0;
+  const bsmCount = parseWordOrDigitBefore(p, 'bodrum');
+  if (bsmCount !== null) {
+    basementFloors = Math.min(4, bsmCount);
+    appliedNotes.push(`Zemin Altı: ${basementFloors} bodrum kat eklendi.`);
   } else if (p.includes('bodrum') || p.includes('zemin altı') || p.includes('yeraltı')) {
-    promptBasements = 1;
-    appliedNotes.push('Zemin altına 1 bodrum katı eklendi.');
+    basementFloors = 1;
+    appliedNotes.push('Zemin Altı: 1 bodrum kat eklendi.');
   }
 
-  // İklim bölgesine duyarlı doğal yerel cephe ve çatı paleti (garip/uyumsuz renkleri önler)
-  const regionalWallPrimary =
-    city.climateType === 'hot_arid'
-      ? '#E7DFCE' // Güneydoğu doğal kalker/taş tonu (Diyarbakır, Mardin, Urfa)
-      : city.climateType === 'hot_humid'
-      ? '#F6F5F0' // Ege/Akdeniz yüksek yansıtıcılıklı beyaz-taş
-      : city.climateType === 'cold_mountain'
-      ? '#EAE5DC' // Doğu Anadolu taş-sıva
-      : '#F2EFE9';
-  const regionalWallSecondary =
-    city.climateType === 'hot_arid'
-      ? '#DCD2BD'
-      : city.climateType === 'cold_mountain'
-      ? '#DDD6C9'
-      : '#E6E1D6';
-  const regionalResidentialRoof: RoofTypeKey =
-    city.climateType === 'hot_arid' ? 'flat_terrace' : 'gable';
-  const regionalRoofHex =
-    city.climateType === 'hot_arid'
-      ? '#CFC6B4'
-      : city.climateType === 'cold_mountain'
-      ? '#334155'
-      : '#9A462D';
-
-  const isLShapePrompt = p.includes('l şek') || p.includes('l tip') || p.includes('l plan') || p.includes('l-plan');
-  const isClosedCourtPrompt =
-    p.includes('iç avlu') || p.includes('merkezi avlu') || p.includes('ortası') || p.includes('4 kanat');
-  const isCompactPrompt = p.includes('kompakt') || p.includes('tek blok');
-
-  const wantsPool = p.includes('havuz');
-  const wantsGym = p.includes('spor salon') || p.includes('kapalı spor') || p.includes('jimnastik');
-  const wantsAuditorium = p.includes('konferans') || p.includes('oditoryum') || p.includes('tiyatro');
-  const wantsTwinMinaret = p.includes('çift minare') || p.includes('iki minare') || p.includes('2 minare');
-  const wantsNoMinaret = p.includes('minaresiz');
-  const wantsModernMosque = p.includes('modern cami') || p.includes('çağdaş cami') || p.includes('kubbesiz');
-
-  let blocks: MassBlock[] = [];
-  let courtyardAreaM2 = 240;
-  let orientationDeg = city.climateType === 'hot_humid' ? -6 : 10;
-
-  // =========================================================================
-  // TİP 1: CAMİ / İBADETHANE / KÜLLİYE (GERÇEK CAMİ ORANLARI, KUBBE, ŞADIRVAN, MİNARE)
-  // =========================================================================
-  if (funcKey === 'religious') {
-    // Türkiye için Kıble (Güney-Güneydoğu ~15°–22°) yönelimi
-    orientationDeg = Math.round(Math.max(8, Math.min(28, (39.8 - city.lng) * -0.9 + 16)));
-    const harimSide = Math.max(14, Math.min(30, Math.sqrt(targetAreaM2 * 0.48)));
-    const harimH = Math.max(9.5, Math.min(14.5, harimSide * 0.54));
-    const courtDepth = Math.max(12, harimSide * 0.85);
-    const revakW = 4.2;
-
-    // Ana Harim Kütlesi (Güney/Kıble tarafında)
-    blocks.push(
-      makeBlk(
-        {
-          id: 'mosque_harim',
-          label: 'Harim (Ana İbadet Salonu)',
-          role: 'primary_living',
-          x: 0,
-          z: courtDepth / 2 + 1,
-          width: harimSide,
-          depth: harimSide,
-          floors: 1,
-          floorHeight: harimH,
-          roofType: wantsModernMosque ? 'mono_pitch' : 'dome',
-          roofPitchDeg: wantsModernMosque ? 22 : 36,
-          overhangSouthM: 0.8,
-          glazingStyle: wantsModernMosque ? 'curtain_wall' : 'arched_classic',
-          customWallHex: wallHexOverride ?? '#EAE3D2',
-          customRoofHex: roofHexOverride ?? '#4B5563',
-        },
-        city,
-        funcKey
-      )
-    );
-
-    // Son Cemaat Yeri & Kuzey-Doğu-Batı Revaklı Şadırvan Avlusu
-    const totalCourtW = harimSide + revakW * 0.5;
-    blocks.push(
-      makeBlk(
-        {
-          id: 'mosque_north_portico',
-          label: 'Kuzey Avlu Giriş Revakı & Derslik/Kütüphane',
-          role: 'north_daylight',
-          x: 0,
-          z: -(courtDepth / 2 + revakW / 2 - 1),
-          width: totalCourtW,
-          depth: revakW + 1.2,
-          floors: 1,
-          floorHeight: 4.4,
-          roofType: 'flat_green',
-          specialFeature: 'arcade',
-          glazingStyle: 'arched_classic',
-          customWallHex: wallHexOverride ?? '#E6DFCE',
-          customRoofHex: '#64748B',
-        },
-        city,
-        funcKey
-      ),
-      makeBlk(
-        {
-          id: 'mosque_east_portico',
-          label: 'Doğu Avlu Revakı',
-          role: 'social_atrium',
-          x: totalCourtW / 2 - revakW / 2,
-          z: 1 - harimSide * 0.22,
-          width: revakW,
-          depth: courtDepth,
-          floors: 1,
-          floorHeight: 4.2,
-          roofType: 'flat_green',
-          specialFeature: 'arcade',
-          glazingStyle: 'arched_classic',
-          customWallHex: wallHexOverride ?? '#E6DFCE',
-        },
-        city,
-        funcKey
-      ),
-      makeBlk(
-        {
-          id: 'mosque_west_portico',
-          label: 'Batı Avlu Revakı & Abdesthane',
-          role: 'service_buffer',
-          x: -(totalCourtW / 2 - revakW / 2),
-          z: 1 - harimSide * 0.22,
-          width: revakW,
-          depth: courtDepth,
-          floors: 1,
-          floorHeight: 4.2,
-          roofType: 'flat_green',
-          specialFeature: 'arcade',
-          glazingStyle: 'arched_classic',
-          customWallHex: wallHexOverride ?? '#E6DFCE',
-        },
-        city,
-        funcKey
-      ),
-      // Avlu Ortasında Şadırvan
-      makeBlk(
-        {
-          id: 'mosque_sadirvan',
-          label: 'Merkezi Avlu Şadırvanı',
-          role: 'social_atrium',
-          x: 0,
-          z: 1 - harimSide * 0.22,
-          width: 4.8,
-          depth: 4.8,
-          floors: 1,
-          floorHeight: 3.4,
-          roofType: 'dome',
-          specialFeature: 'sadirvan',
-          customWallHex: '#DED6C4',
-          customRoofHex: '#4B5563',
-        },
-        city,
-        funcKey
-      )
-    );
-
-    // Minare(ler)
-    if (!wantsNoMinaret) {
-      const minH = Math.max(22, harimH * 2.15);
-      blocks.push(
-        makeBlk(
-          {
-            id: 'mosque_minaret_1',
-            label: 'Sağ Minare',
-            role: 'circulation_core',
-            x: -(harimSide / 2 + 1.9),
-            z: courtDepth / 2 - harimSide / 2 + 2.2,
-            width: 2.8,
-            depth: 2.8,
-            floors: 1,
-            floorHeight: minH,
-            roofType: 'dome',
-            specialFeature: 'minaret',
-            customWallHex: wallHexOverride ?? '#EAE3D2',
-            customRoofHex: '#334155',
-          },
-          city,
-          funcKey
-        )
-      );
-
-      if (wantsTwinMinaret || targetAreaM2 >= 2600) {
-        blocks.push(
-          makeBlk(
-            {
-              id: 'mosque_minaret_2',
-              label: 'Sol Minare',
-              role: 'circulation_core',
-              x: harimSide / 2 + 1.9,
-              z: courtDepth / 2 - harimSide / 2 + 2.2,
-              width: 2.8,
-              depth: 2.8,
-              floors: 1,
-              floorHeight: minH,
-              roofType: 'dome',
-              specialFeature: 'minaret',
-              customWallHex: wallHexOverride ?? '#EAE3D2',
-              customRoofHex: '#334155',
-            },
-            city,
-            funcKey
-          )
-        );
-        if (wantsTwinMinaret) {
-          appliedNotes.push('İsteğinize göre harimin iki yanına çift minare yerleştirildi.');
-        }
-      }
-    }
-
-    courtyardAreaM2 = Math.round((totalCourtW - revakW * 2) * courtDepth);
-  }
-
-  // =========================================================================
-  // TİP 2: MÜSTAKİL VİLLA / EV (SIFIR ÇAKIŞMALI GERÇEK L-PLAN, TEKİL EV VEYA MODERN VİLLA)
-  // =========================================================================
-  else if (funcKey === 'villa') {
-    const fl = promptFloors ?? (targetAreaM2 <= 220 ? 1 : 2);
-    const scaledArea = Math.min(1200, Math.max(140, targetAreaM2));
-    const defRoof: RoofTypeKey = promptRoof ?? regionalResidentialRoof;
-    const defPitch =
-      defRoof === 'gable' ? (city.climateType === 'cold_mountain' ? 32 : 24) : 5;
-    const useLPlan = isLShapePrompt || (!isCompactPrompt && fl >= 2);
-    const wantsPergola = p.includes('pergola') || p.includes('veranda') || !isCompactPrompt;
-
-    if (useLPlan) {
-      // GERÇEK MİMARİ L-PLAN (İki kol birbirine 0.00m taşma ile tam dik kenetlenir, iç köşe tamamen açıktır!)
-      const armW = Number(Math.max(14, Math.min(22, Math.sqrt((scaledArea / fl) * 1.45))).toFixed(1));
-      const armD = Number(Math.max(6.8, Math.min(8.6, armW * 0.44)).toFixed(1));
-      const legW = armD;
-      const legD = Number(Math.max(8.5, Math.min(12.5, armW * 0.64)).toFixed(1));
-
-      const northCenterZ = -6.0;
-      const joinLineZ = Number((northCenterZ + armD / 2).toFixed(2)); // Kuzey kolun güney sınırı
-      const westLegX = Number((-armW / 2 + legW / 2).toFixed(2));
-      const westLegZ = Number((joinLineZ + legD / 2).toFixed(2));
-
-      blocks.push(
-        makeBlk(
-          {
-            id: 'villa_l_north',
-            label: 'Kuzey Yaşam & Salon Kolu (L-Plan Ana Gövde)',
-            role: 'primary_living',
-            x: 0,
-            z: northCenterZ,
-            basementFloors: promptBasements,
-            width: armW,
-            depth: armD,
-            floors: fl,
-            floorHeight: 3.2,
-            roofType: defRoof,
-            roofPitchDeg: defPitch,
-            ridgeDirection: 'EW',
-            overhangSouthM: 1.2,
-            specialFeature: fl >= 2 ? 'balconies' : undefined,
-            glazingStyle: p.includes('modern') ? 'curtain_wall' : 'punched',
-            customWallHex: wallHexOverride ?? regionalWallPrimary,
-            customRoofHex: roofHexOverride ?? regionalRoofHex,
-          },
-          city,
-          funcKey
-        ),
-        makeBlk(
-          {
-            id: 'villa_l_west',
-            label: 'Batı Yatak & Çalışma Kolu (L-Plan Yan Kol)',
-            role: 'primary_living',
-            x: westLegX,
-            z: westLegZ,
-            width: legW,
-            depth: legD,
-            floors: fl,
-            floorHeight: 3.2,
-            roofType: defRoof,
-            roofPitchDeg: defPitch,
-            ridgeDirection: 'NS',
-            overhangSouthM: 1.0,
-            customWallHex: wallHexOverride ?? regionalWallSecondary,
-            customRoofHex: roofHexOverride ?? regionalRoofHex,
-          },
-          city,
-          funcKey
-        )
-      );
-
-      if (isLShapePrompt) {
-        appliedNotes.push('Sıfır çakışmalı gerçek L-planlı villa kütlesi ve güney iç avlusu kuruldu.');
-      }
-
-      // Açık kolonlu ahşap/çelik pergola veranda (Duvar kutusu değil, gerçek yarı-açık karkas pergola!)
-      const innerCourtLeftX = -armW / 2 + legW;
-      const openSpanX = armW / 2 - innerCourtLeftX;
-      const verW = Number(Math.max(5.2, Math.min(8.5, openSpanX - 1.2)).toFixed(1));
-      const verD = 3.2;
-      const verX = Number((innerCourtLeftX + 0.6 + verW / 2).toFixed(2));
-      const verZ = Number((joinLineZ + verD / 2).toFixed(2));
-
-      if (wantsPergola) {
-        blocks.push(
-          makeBlk(
-            {
-              id: 'villa_pergola',
-              label: 'Açık Kolonlu Bahçe Pergolası (Veranda)',
-              role: 'social_atrium',
-              x: verX,
-              z: verZ,
-              width: verW,
-              depth: verD,
-              floors: 1,
-              floorHeight: 2.9,
-              roofType: 'louver_canopy',
-              specialFeature: 'pergola',
-              customWallHex: '#7C5836',
-              customRoofHex: '#6B4B2E',
-            },
-            city,
-            funcKey
-          )
-        );
-      }
-
-      if (wantsPool || city.climateType === 'hot_humid') {
-        const poolW = Number(Math.max(6.5, Math.min(9.0, openSpanX - 1.4)).toFixed(1));
-        const poolD = 4.2;
-        const poolX = Number((innerCourtLeftX + 0.8 + poolW / 2).toFixed(2));
-        const poolZ = Number((joinLineZ + (wantsPergola ? verD + 2.2 : 1.8) + poolD / 2).toFixed(2));
-        blocks.push(
-          makeBlk(
-            {
-              id: 'villa_pool',
-              label: 'Açık Yüzme Havuzu & Güneşlenme Terası',
-              role: 'social_atrium',
-              x: poolX,
-              z: poolZ,
-              width: poolW,
-              depth: poolD,
-              floors: 1,
-              floorHeight: 0.4,
-              roofType: 'flat_terrace',
-              specialFeature: 'outdoor_pool',
-            },
-            city,
-            funcKey
-          )
-        );
-      }
-      courtyardAreaM2 = Math.round(openSpanX * legD);
-    } else {
-      // Tekil Kırsal Taş Ev veya Kompakt Modern Ev (Açık Verandalı — Sıfır İç İçe Geçme)
-      const mainW = Number(Math.max(12, Math.min(18, Math.sqrt((scaledArea / fl) * 1.35))).toFixed(1));
-      const mainD = Number(Math.max(8, Math.min(11, mainW * 0.65)).toFixed(1));
-      blocks.push(
-        makeBlk(
-          {
-            id: 'villa_single',
-            label: 'Ana Müstakil Ev Kütlesi',
-            role: 'primary_living',
-            x: 0,
-            z: -3,
-            basementFloors: promptBasements,
-            width: mainW,
-            depth: mainD,
-            floors: fl,
-            floorHeight: 3.2,
-            roofType: defRoof,
-            roofPitchDeg: defPitch,
-            overhangSouthM: 1.2,
-            specialFeature: fl >= 2 ? 'balconies' : undefined,
-            customWallHex: wallHexOverride ?? regionalWallPrimary,
-            customRoofHex: roofHexOverride ?? regionalRoofHex,
-          },
-          city,
-          funcKey
-        )
-      );
-
-      if (wantsPergola) {
-        const verD = 3.2;
-        blocks.push(
-          makeBlk(
-            {
-              id: 'villa_porch',
-              label: 'Güney Veranda Pergolası',
-              role: 'social_atrium',
-              x: 0,
-              z: Number((-3 + mainD / 2 + verD / 2).toFixed(2)),
-              width: Number((mainW * 0.72).toFixed(1)),
-              depth: verD,
-              floors: 1,
-              floorHeight: 2.9,
-              roofType: 'louver_canopy',
-              specialFeature: 'pergola',
-              customWallHex: '#7C5836',
-              customRoofHex: '#6B4B2E',
-            },
-            city,
-            funcKey
-          )
-        );
-      }
-
-      if (wantsPool) {
-        blocks.push(
-          makeBlk(
-            {
-              id: 'villa_pool',
-              label: 'Bahçe Yüzme Havuzu',
-              role: 'social_atrium',
-              x: 0,
-              z: Number((-3 + mainD / 2 + 8.2).toFixed(2)),
-              width: Number(Math.min(10, mainW * 0.7).toFixed(1)),
-              depth: 4.5,
-              floors: 1,
-              floorHeight: 0.4,
-              roofType: 'flat_terrace',
-              specialFeature: 'outdoor_pool',
-            },
-            city,
-            funcKey
-          )
-        );
-      }
-      courtyardAreaM2 = Math.round(mainW * 8);
-    }
-  }
-
-  // =========================================================================
-  // TİP 3: OKUL / LİSE / ÜNİVERSİTE / ANAOKULU KAMPÜSÜ (SIFIR ÇAKIŞMALI NET L / U / AVLU)
-  // =========================================================================
-  else if (funcKey === 'education' || funcKey === 'kindergarten') {
-    const defaultFl = funcKey === 'kindergarten' ? (targetAreaM2 > 1800 ? 2 : 1) : 3;
-    const fl = promptFloors ?? defaultFl;
-    const fh = funcKey === 'kindergarten' ? 3.5 : 3.8;
-    const wingW = Number(Math.max(26, Math.min(42, Math.sqrt((targetAreaM2 / fl) * 1.05))).toFixed(1));
-    const wingD = funcKey === 'kindergarten' ? 10.0 : 11.5;
-    const clsRoof: RoofTypeKey =
-      promptRoof ?? (city.annualSnowLoadKnM2 >= 0.9 ? 'gable' : 'mono_pitch');
-
-    const baseOffsetX = funcKey === 'education' ? -6 : 0;
-
-    if (isCompactPrompt) {
-      blocks.push(
-        makeBlk(
-          {
-            id: 'edu_compact_main',
-            label: 'Ana Eğitim & Derslik Bloğu',
-            role: 'primary_living',
-            x: baseOffsetX,
-            z: 0,
-            basementFloors: promptBasements,
-            width: wingW,
-            depth: wingD + 4,
-            floors: fl,
-            floorHeight: fh,
-            roofType: clsRoof,
-            overhangSouthM: 1.2,
-            specialFeature: 'entrance_canopy',
-            customWallHex: wallHexOverride ?? regionalWallPrimary,
-            customRoofHex: roofHexOverride ?? '#475569',
-          },
-          city,
-          funcKey
-        )
-      );
-      appliedNotes.push('Kompakt tekil eğitim bloğu şeması oluşturuldu.');
-    } else if (isLShapePrompt) {
-      const northZ = -10;
-      const joinZ = northZ + wingD / 2;
-      const legW = wingD;
-      const legD = 17;
-      blocks.push(
-        makeBlk(
-          {
-            id: 'edu_l_north',
-            label: 'Kuzey Derslik Kanadı (L-Plan Ana Kol)',
-            role: 'primary_living',
-            x: baseOffsetX,
-            z: northZ,
-            basementFloors: promptBasements,
-            width: wingW,
-            depth: wingD,
-            floors: fl,
-            floorHeight: fh,
-            roofType: clsRoof,
-            ridgeDirection: 'EW',
-            overhangSouthM: 1.2,
-            customWallHex: wallHexOverride ?? regionalWallPrimary,
-            customRoofHex: roofHexOverride ?? '#475569',
-          },
-          city,
-          funcKey
-        ),
-        makeBlk(
-          {
-            id: 'edu_l_west',
-            label: 'Batı Laboratuvar & İdari Kanat (L-Plan Yan Kol)',
-            role: 'north_daylight',
-            x: Number((baseOffsetX - wingW / 2 + legW / 2).toFixed(2)),
-            z: Number((joinZ + legD / 2).toFixed(2)),
-            width: legW,
-            depth: legD,
-            floors: fl,
-            floorHeight: fh,
-            roofType: promptRoof ?? 'sawtooth',
-            ridgeDirection: 'NS',
-            customWallHex: wallHexOverride ?? regionalWallSecondary,
-            customRoofHex: roofHexOverride ?? '#475569',
-          },
-          city,
-          funcKey
-        )
-      );
-      appliedNotes.push('İsteğinize göre sıfır çakışmalı L-planlı eğitim avlusu kurgulandı.');
-    } else {
-      // Varsayılan U-Avlulu veya 4-Kanatlı Merkezi Avlulu Kampüs (0.00m çakışma!)
-      const northZ = -12;
-      const joinZ = northZ + wingD / 2;
-      const sideW = 10.5;
-      const sideD = 15.0;
-      const sideCenterZ = Number((joinZ + sideD / 2).toFixed(2));
-
-      blocks.push(
-        makeBlk(
-          {
-            id: 'edu_north_wing',
-            label: 'Kuzey Ana Derslik & Stüdyo Bloğu',
-            role: 'primary_living',
-            x: baseOffsetX,
-            z: northZ,
-            basementFloors: promptBasements,
-            width: wingW,
-            depth: wingD,
-            floors: fl,
-            floorHeight: fh,
-            roofType: clsRoof,
-            overhangSouthM: 1.2,
-            customWallHex: wallHexOverride ?? regionalWallPrimary,
-            customRoofHex: roofHexOverride ?? '#475569',
-          },
-          city,
-          funcKey
-        ),
-        makeBlk(
-          {
-            id: 'edu_west_wing',
-            label: 'Batı Laboratuvar & İdari Kanadı',
-            role: 'service_buffer',
-            x: Number((baseOffsetX - wingW / 2 + sideW / 2).toFixed(2)),
-            z: sideCenterZ,
-            width: sideW,
-            depth: sideD,
-            floors: Math.max(1, fl - 1),
-            floorHeight: fh,
-            roofType: clsRoof,
-            ridgeDirection: 'NS',
-            customWallHex: wallHexOverride ?? regionalWallSecondary,
-            customRoofHex: roofHexOverride ?? '#475569',
-          },
-          city,
-          funcKey
-        ),
-        makeBlk(
-          {
-            id: 'edu_spine',
-            label: 'Doğu Camlı Giriş Fuayesi & Kantin Kanadı',
-            role: 'social_atrium',
-            x: Number((baseOffsetX + wingW / 2 - sideW / 2).toFixed(2)),
-            z: sideCenterZ,
-            width: sideW,
-            depth: sideD,
-            floors: Math.max(1, fl - 1),
-            floorHeight: fh,
-            roofType: 'flat_terrace',
-            glazingStyle: 'curtain_wall',
-            specialFeature: 'entrance_canopy',
-            customWallHex: '#CBD5E1',
-          },
-          city,
-          funcKey
-        )
-      );
-
-      if (isClosedCourtPrompt) {
-        const southD = 9.5;
-        blocks.push(
-          makeBlk(
-            {
-              id: 'edu_south_wing',
-              label: 'Güney Kütüphane & Revaklı Avlu Kanadı',
-              role: 'primary_living',
-              x: baseOffsetX,
-              z: Number((joinZ + sideD + southD / 2).toFixed(2)),
-              width: wingW,
-              depth: southD,
-              floors: Math.max(1, fl - 1),
-              floorHeight: fh,
-              roofType: clsRoof,
-              specialFeature: 'arcade',
-              customWallHex: wallHexOverride ?? regionalWallPrimary,
-              customRoofHex: roofHexOverride ?? '#475569',
-            },
-            city,
-            funcKey
-          )
-        );
-        appliedNotes.push('4 kanatlı merkezi iç avlulu okul şeması oluşturuldu.');
-      }
-    }
-
-    // Lise / Okul için Kapalı Spor Salonu veya Konferans Salonu (Doğu tarafında bağımsız & net geçişli)
-    if ((funcKey === 'education' && !isClosedCourtPrompt) || wantsGym || wantsAuditorium) {
-      const gymW = 16;
-      const gymX = Number((baseOffsetX + wingW / 2 + 4.5 + gymW / 2).toFixed(2));
-      blocks.push(
-        makeBlk(
-          {
-            id: 'edu_gym_hall',
-            label: wantsAuditorium && !wantsGym ? 'Konferans & Çok Amaçlı Salon' : 'Kapalı Spor & Çok Amaçlı Salon',
-            role: 'north_daylight',
-            x: gymX,
-            z: -1,
-            width: gymW,
-            depth: 23,
-            floors: 1,
-            floorHeight: 8.2,
-            roofType: 'barrel_vault',
-            ridgeDirection: 'NS',
-            glazingStyle: 'minimal_hall',
-            customWallHex: wallHexOverride ?? regionalWallSecondary,
-            customRoofHex: '#334155',
-          },
-          city,
-          funcKey
-        )
-      );
-      if (wantsGym || wantsAuditorium) {
-        appliedNotes.push('Kampüse geniş açıklıklı tonoz çatılı Spor/Konferans Salonu bloğu eklendi.');
-      }
-    }
-
-    if (wantsPool) {
-      const poolX = isLShapePrompt ? baseOffsetX + 4 : baseOffsetX;
-      const poolZ = isLShapePrompt ? 4 : 15;
-      blocks.push(
-        makeBlk(
-          {
-            id: 'edu_pool',
-            label: 'Yüzme Havuzu',
-            role: 'social_atrium',
-            x: poolX,
-            z: poolZ,
-            width: 13,
-            depth: 7.5,
-            floors: 1,
-            floorHeight: 0.5,
-            roofType: 'flat_terrace',
-            specialFeature: 'outdoor_pool',
-          },
-          city,
-          funcKey
-        )
-      );
-      appliedNotes.push('Kampüs açık alanına yüzme havuzu eklendi.');
-    }
-
-    courtyardAreaM2 = Math.round((wingW - 14) * 14);
-  }
-
-  // =========================================================================
-  // TİP 4: HASTANE / POLİKLİNİK (SIFIR ÇAKIŞMALI YATAK BLOĞU + ÖN POLİKLİNİK BAZASI)
-  // =========================================================================
-  else if (funcKey === 'healthcare') {
-    const towerFl = promptFloors ?? Math.max(3, Math.min(7, Math.round(targetAreaM2 / 950)));
-    const podW = Number(Math.max(28, Math.min(44, Math.sqrt(targetAreaM2 * 0.36))).toFixed(1));
-    const towerD = 12.5;
-    const podD = 14.5;
-    const towerZ = -8.5;
-    const joinZ = towerZ + towerD / 2;
-    const podZ = Number((joinZ + podD / 2).toFixed(2));
-
-    blocks.push(
-      makeBlk(
-        {
-          id: 'med_ward_tower',
-          label: 'Hasta Yatak Servisleri Bloğu (Güney Şifa Cephesi)',
-          role: 'primary_living',
-          x: 0,
-          z: towerZ,
-          basementFloors: Math.max(1, promptBasements),
-          width: Number((podW * 0.9).toFixed(1)),
-          depth: towerD,
-          floors: towerFl,
-          floorHeight: 3.8,
-          roofType: promptRoof ?? 'flat_terrace',
-          overhangSouthM: 1.1,
-          customWallHex: wallHexOverride ?? '#FAFAF8',
-          customRoofHex: roofHexOverride ?? '#475569',
-        },
-        city,
-        funcKey
-      ),
-      makeBlk(
-        {
-          id: 'med_podium',
-          label: 'Poliklinik, Teşhis & Acil Giriş Bazası',
-          role: 'social_atrium',
-          x: 0,
-          z: podZ,
-          width: podW,
-          depth: podD,
-          floors: Math.min(2, towerFl),
-          floorHeight: 4.0,
-          roofType: 'flat_green',
-          specialFeature: 'entrance_canopy',
-          glazingStyle: 'curtain_wall',
-          customWallHex: wallHexOverride ?? '#F1EFEA',
-        },
-        city,
-        funcKey
-      )
-    );
-    courtyardAreaM2 = Math.round(podW * 9);
-  }
-
-  // =========================================================================
-  // TİP 5: SPOR SALONU / OTOGAR TERMİNALİ (SIFIR ÇAKIŞMALI TONOZ HOL + CAM FUAYE)
-  // =========================================================================
-  else if (funcKey === 'sports' || funcKey === 'transport') {
-    const hallW = Number(Math.max(24, Math.min(46, Math.sqrt(targetAreaM2 * 0.88))).toFixed(1));
-    const hallD = Number(Math.max(18, hallW * 0.7).toFixed(1));
-    const hallZ = -4;
-    const foyerD = 7.5;
-    const foyerZ = Number((hallZ + hallD / 2 + foyerD / 2).toFixed(2));
-
-    blocks.push(
-      makeBlk(
-        {
-          id: 'wide_arena',
-          label: funcKey === 'sports' ? 'Ana Spor Sahası / Havuz Holü' : 'Ana Yolcu Terminal Holü',
-          role: 'north_daylight',
-          x: 0,
-          z: hallZ,
-          basementFloors: promptBasements,
-          width: hallW,
-          depth: hallD,
-          floors: 1,
-          floorHeight: funcKey === 'sports' ? 9.2 : 7.5,
-          roofType: promptRoof ?? 'barrel_vault',
-          ridgeDirection: 'EW',
-          glazingStyle: 'minimal_hall',
-          customWallHex: wallHexOverride ?? regionalWallPrimary,
-          customRoofHex: roofHexOverride ?? '#334155',
-        },
-        city,
-        funcKey
-      ),
-      makeBlk(
-        {
-          id: 'wide_foyer',
-          label: funcKey === 'sports' ? 'Giriş Fuayesi & Soyunma Bloğu' : 'Bilet Gişeleri & Peron Saçağı',
-          role: 'social_atrium',
-          x: 0,
-          z: foyerZ,
-          width: Number((hallW * 0.84).toFixed(1)),
-          depth: foyerD,
-          floors: 1,
-          floorHeight: 4.4,
-          roofType: funcKey === 'transport' ? 'louver_canopy' : 'flat_terrace',
-          specialFeature: 'entrance_canopy',
-          glazingStyle: 'curtain_wall',
-          customWallHex: '#CBD5E1',
-        },
-        city,
-        funcKey
-      )
-    );
-
-    if (wantsPool) {
-      blocks.push(
-        makeBlk(
-          {
-            id: 'spt_out_pool',
-            label: 'Açık Antrenman Havuzu',
-            role: 'social_atrium',
-            x: 0,
-            z: Number((foyerZ + foyerD / 2 + 6.5).toFixed(2)),
-            width: 18,
-            depth: 9,
-            floors: 1,
-            floorHeight: 0.5,
-            roofType: 'flat_terrace',
-            specialFeature: 'outdoor_pool',
-          },
-          city,
-          funcKey
-        )
-      );
-    }
-    courtyardAreaM2 = Math.round(hallW * 8);
-  }
-
-  // =========================================================================
-  // TİP 6: TOPLU KONUT / APARTMAN / YURT / OTEL (SIFIR ÇAKIŞMALI U, L VEYA TEKİL BLOK)
-  // =========================================================================
-  else if (
-    funcKey === 'residential' ||
-    funcKey === 'dormitory' ||
-    funcKey === 'hotel'
+  if (p.includes('tam gömülü') || p.includes('toprak altı')) {
+    globalYOffsetM = -3.4;
+    appliedNotes.push('Topografyaya gömülü (-3.4 m Y kotu) kütle kesiti uygulandı.');
+  } else if (p.includes('yarı gömülü') || p.includes('yari gomulu')) {
+    globalYOffsetM = -1.8;
+    appliedNotes.push('Topografyaya yarı gömülü (-1.8 m Y kotu) kütle kesiti uygulandı.');
+  } else if (
+    p.includes('pilotis') ||
+    p.includes('yerden yüksek') ||
+    p.includes('yerden kopuk') ||
+    p.includes('kolon üzeri') ||
+    p.includes('zemin boş')
   ) {
-    const fl = promptFloors ?? Math.max(3, Math.min(7, Math.round(targetAreaM2 / 750)));
-    const barD = 11.2;
-    const rType: RoofTypeKey =
-      promptRoof ??
-      (city.annualSnowLoadKnM2 >= 0.85
-        ? 'gable'
-        : city.climateType === 'hot_arid'
-        ? 'flat_terrace'
-        : 'gable');
-    const rPitch = rType === 'gable' ? (city.climateType === 'cold_mountain' ? 30 : 23) : 5;
+    globalYOffsetM = 3.5;
+    appliedNotes.push('Zemin nemi ve rüzgar akışı için kütle pilotis kolonlarla (+3.5 m) yükseltildi.');
+  }
 
-    if (isCompactPrompt) {
-      const compW = Number(Math.max(20, Math.min(36, Math.sqrt((targetAreaM2 / fl) * 1.3))).toFixed(1));
-      blocks.push(
-        makeBlk(
-          {
-            id: 'res_compact',
-            label: funcKey === 'hotel' ? 'Ana Şehir Oteli Bloğu' : 'Ana Konut / Yurt Bloğu',
-            role: 'primary_living',
-            x: 0,
-            z: 0,
-            basementFloors: promptBasements,
-            width: compW,
-            depth: barD + 2,
-            floors: fl,
-            floorHeight: 3.15,
-            roofType: rType,
-            roofPitchDeg: rPitch,
-            overhangSouthM: 1.2,
-            specialFeature: 'balconies',
-            customWallHex: wallHexOverride ?? regionalWallPrimary,
-            customRoofHex: roofHexOverride ?? regionalRoofHex,
-          },
-          city,
-          funcKey
-        )
-      );
-      courtyardAreaM2 = Math.round(compW * 6);
-    } else if (isLShapePrompt) {
-      const lW = Number(Math.max(24, Math.min(38, Math.sqrt((targetAreaM2 / fl) * 1.1))).toFixed(1));
-      const northZ = -10;
-      const joinZ = northZ + barD / 2;
-      const legW = 10.5;
-      const legD = 15.5;
-      blocks.push(
-        makeBlk(
-          {
-            id: 'res_l_north',
-            label: funcKey === 'hotel' ? 'Kuzey Oda Kanadı (L-Plan)' : 'A Blok Kuzey Kanadı (L-Plan)',
-            role: 'primary_living',
-            x: 0,
-            z: northZ,
-            basementFloors: promptBasements,
-            width: lW,
-            depth: barD,
-            floors: fl,
-            floorHeight: 3.15,
-            roofType: rType,
-            roofPitchDeg: rPitch,
-            ridgeDirection: 'EW',
-            overhangSouthM: 1.2,
-            specialFeature: 'balconies',
-            customWallHex: wallHexOverride ?? regionalWallPrimary,
-            customRoofHex: roofHexOverride ?? regionalRoofHex,
-          },
-          city,
-          funcKey
-        ),
-        makeBlk(
-          {
-            id: 'res_l_west',
-            label: funcKey === 'hotel' ? 'Batı Süit & Lobi Kolu (L-Plan)' : 'B Blok Batı Kanadı (L-Plan)',
-            role: 'primary_living',
-            x: Number((-lW / 2 + legW / 2).toFixed(2)),
-            z: Number((joinZ + legD / 2).toFixed(2)),
-            width: legW,
-            depth: legD,
-            floors: fl,
-            floorHeight: 3.15,
-            roofType: rType,
-            roofPitchDeg: rPitch,
-            ridgeDirection: 'NS',
-            specialFeature: 'balconies',
-            customWallHex: wallHexOverride ?? regionalWallSecondary,
-            customRoofHex: roofHexOverride ?? regionalRoofHex,
-          },
-          city,
-          funcKey
-        )
-      );
+  // =========================================================================
+  // 2. KÜTLE BOYUTU (EN × BOY) VE ÇATI İSTEĞİ (YALNIZCA KULLANICI YAZARSA!)
+  // =========================================================================
+  let explicitWidthM: number | null = null;
+  let explicitDepthM: number | null = null;
+  const dimPair = p.match(/(\d{1,2}(?:[.,]\d)?)\s*[x×*]\s*(\d{1,2}(?:[.,]\d)?)/);
+  if (dimPair) {
+    explicitWidthM = Number(dimPair[1].replace(',', '.'));
+    explicitDepthM = Number(dimPair[2].replace(',', '.'));
+    appliedNotes.push(`Taban Ölçüsü: ${explicitWidthM}×${explicitDepthM} m uygulandı.`);
+  } else {
+    const wMatch = p.match(/(?:genişlik|genislik|uzunluk|boy)\s*:?\s*(\d{1,2})\s*m?/);
+    const dMatch = p.match(/(?:derinlik|en)\s*:?\s*(\d{1,2})\s*m?/);
+    if (wMatch) explicitWidthM = Number(wMatch[1]);
+    if (dMatch) explicitDepthM = Number(dMatch[1]);
+  }
 
-      if (wantsPool || funcKey === 'hotel') {
-        blocks.push(
-          makeBlk(
-            {
-              id: 'res_l_pool',
-              label: 'Avlu Yüzme Havuzu',
-              role: 'social_atrium',
-              x: Number((-lW / 2 + legW + 8).toFixed(2)),
-              z: Number((joinZ + 6.5).toFixed(2)),
-              width: 11,
-              depth: 6,
-              floors: 1,
-              floorHeight: 0.45,
-              roofType: 'flat_terrace',
-              specialFeature: 'outdoor_pool',
-            },
-            city,
-            funcKey
-          )
-        );
-      }
-      appliedNotes.push('Sıfır çakışmalı L-planlı konaklama/konut yerleşimi oluşturuldu.');
-      courtyardAreaM2 = Math.round((lW - legW) * legD);
+  // Varsayılan üst yüzey: 100% soyut düz kütle ('flat_abstract'). Yalnızca açıkça yazılırsa çatı eklenir.
+  let explicitRoof: RoofTypeKey = 'flat_abstract';
+  let explicitPitch = 0;
+  if (p.includes('testere') || p.includes('sawtooth')) {
+    explicitRoof = 'sawtooth';
+    explicitPitch = 28;
+    appliedNotes.push('Üst Örtü: Kuzey ışıklıklı testere (sawtooth) kesit eklendi.');
+  } else if (p.includes('beşik çatı') || p.includes('besik cati') || p.includes('eğimli çatı')) {
+    explicitRoof = 'gable';
+    explicitPitch = 24;
+    appliedNotes.push('Üst Örtü: Çift yöne eğimli beşik kesit eklendi.');
+  } else if (p.includes('tek eğim') || p.includes('mono')) {
+    explicitRoof = 'mono_pitch';
+    explicitPitch = 18;
+    appliedNotes.push('Üst Örtü: Tek eğimli üst kesit eklendi.');
+  } else if (p.includes('kelebek')) {
+    explicitRoof = 'butterfly';
+    explicitPitch = 15;
+    appliedNotes.push('Üst Örtü: V-kesit kelebek üst form eklendi.');
+  } else if (p.includes('kubbe')) {
+    explicitRoof = 'dome';
+    explicitPitch = 35;
+    appliedNotes.push('Üst Örtü: Merkezi kubbe üst hacmi eklendi.');
+  } else if (p.includes('tonoz') || p.includes('kemer çatı')) {
+    explicitRoof = 'barrel_vault';
+    explicitPitch = 22;
+    appliedNotes.push('Üst Örtü: Tonoz üst kesit eklendi.');
+  }
+
+  // =========================================================================
+  // 3. KÜTLE ORYANTASYON AÇISI ÇÖZÜMLEME (+ değer = Güneydoğuya dönüş)
+  // =========================================================================
+  let orientationDeg = hygro.orientation.recommendedRotationDeg;
+
+  const degMatch = p.match(/([+-]?\d{1,3})\s*(?:°|derece)/);
+  if (p.includes('kuzey-güney') || p.includes('kuzey güney') || p.includes('k-g eksen')) {
+    orientationDeg = 90;
+    appliedNotes.push('Oryantasyon: Uzun eksen Kuzey–Güney doğrultusuna (90°) hizalandı.');
+  } else if (
+    p.includes('doğu-batı') ||
+    p.includes('doğu batı') ||
+    p.includes('dogu-bati') ||
+    p.includes('tam güney')
+  ) {
+    orientationDeg = degMatch ? Number(degMatch[1]) : 0;
+    appliedNotes.push(
+      `Oryantasyon: Uzun eksen Doğu–Batı doğrultusuna (${orientationDeg}°, Ana cephe 180° Güney) hizalandı.`
+    );
+  } else if (degMatch) {
+    const rawVal = Number(degMatch[1]);
+    if (p.includes('azimut') || rawVal > 90) {
+      // Pusula azimutu verildiyse (örn. "165 derece azimut") -> rotation = 180 - azimut
+      orientationDeg = Math.max(-90, Math.min(90, 180 - rawVal));
+      appliedNotes.push(`Oryantasyon: Ana cephe ${rawVal}° pusula azimutuna hizalandı.`);
+    } else if (p.includes('güneybatı') || p.includes('guneybati') || p.includes('gb') || p.includes('batı')) {
+      orientationDeg = -Math.min(90, Math.abs(rawVal));
+      appliedNotes.push(
+        `Oryantasyon: Güneye göre ${Math.abs(rawVal)}° Güneybatıya (${180 - orientationDeg}°) döndürüldü.`
+      );
     } else {
-      // U-Avlulu Konut / Yurt / Otel (Havuz İki Yan Kanat Arasında Tam Ortada & Sıfır Çakışma!)
-      const uW = Number(Math.max(32, Math.min(42, Math.sqrt((targetAreaM2 / fl) * 1.15))).toFixed(1));
-      const northZ = -12;
-      const joinZ = northZ + barD / 2;
-      const sideW = 9.8;
-      const sideD = 15.0;
-      const sideZ = Number((joinZ + sideD / 2).toFixed(2));
-
-      blocks.push(
-        makeBlk(
-          {
-            id: 'res_north_bar',
-            label: funcKey === 'hotel' ? 'Kuzey Konuk Odaları Bloğu (Güney Balkonlu)' : 'A Blok (Güney Cepheli Yaşam Daireleri)',
-            role: 'primary_living',
-            x: 0,
-            z: northZ,
-            basementFloors: promptBasements,
-            width: uW,
-            depth: barD,
-            floors: fl,
-            floorHeight: 3.15,
-            roofType: rType,
-            roofPitchDeg: rPitch,
-            overhangSouthM: 1.2,
-            specialFeature: 'balconies',
-            customWallHex: wallHexOverride ?? regionalWallPrimary,
-            customRoofHex: roofHexOverride ?? regionalRoofHex,
-          },
-          city,
-          funcKey
-        ),
-        makeBlk(
-          {
-            id: 'res_east_bar',
-            label: funcKey === 'hotel' ? 'Doğu Süit Kanadı' : 'B Blok (Doğu Sabah Güneşi Kanadı)',
-            role: 'primary_living',
-            x: Number((uW / 2 - sideW / 2).toFixed(2)),
-            z: sideZ,
-            width: sideW,
-            depth: sideD,
-            floors: Math.max(2, fl - 1),
-            floorHeight: 3.15,
-            roofType: rType,
-            roofPitchDeg: rPitch,
-            ridgeDirection: 'NS',
-            specialFeature: 'balconies',
-            customWallHex: wallHexOverride ?? regionalWallSecondary,
-            customRoofHex: roofHexOverride ?? regionalRoofHex,
-          },
-          city,
-          funcKey
-        ),
-        makeBlk(
-          {
-            id: 'res_lounge',
-            label: funcKey === 'hotel' ? 'Lobi & Restoran Pavyonu' : 'Sosyal Tesis / Giriş Bloğu',
-            role: 'social_atrium',
-            x: Number((-uW / 2 + sideW / 2).toFixed(2)),
-            z: sideZ,
-            width: sideW,
-            depth: sideD,
-            floors: 1,
-            floorHeight: 4.0,
-            roofType: 'flat_terrace',
-            specialFeature: 'entrance_canopy',
-            glazingStyle: 'curtain_wall',
-            customWallHex: '#CBD5E1',
-          },
-          city,
-          funcKey
-        )
+      orientationDeg = Math.max(-90, Math.min(90, rawVal));
+      appliedNotes.push(
+        `Oryantasyon: Güneye göre ${orientationDeg > 0 ? `+${orientationDeg}° Güneydoğuya` : `${orientationDeg}°`} (${180 - orientationDeg}°) döndürüldü.`
       );
+    }
+  } else if (p.includes('güneydoğu') || p.includes('guneydogu')) {
+    orientationDeg = 35;
+    appliedNotes.push('Oryantasyon: Ana cephe Güneydoğu (145°) yönüne döndürüldü.');
+  } else if (p.includes('güneybatı') || p.includes('guneybati')) {
+    orientationDeg = -35;
+    appliedNotes.push('Oryantasyon: Ana cephe Güneybatı (215°) yönüne döndürüldü.');
+  } else if (p.includes('kuzeydoğu') || p.includes('kuzeydogu')) {
+    orientationDeg = 65;
+    appliedNotes.push('Oryantasyon: Kütle Kuzeydoğu–Güneybatı aksına döndürüldü.');
+  } else if (p.includes('kuzeybatı') || p.includes('kuzeybati')) {
+    orientationDeg = -65;
+    appliedNotes.push('Oryantasyon: Kütle Kuzeybatı–Güneydoğu aksına döndürüldü.');
+  } else if (p.includes('rüzgara paralel') || p.includes('ruzgara paralel')) {
+    const wAz = city.seasons.summer.windDirectionDeg;
+    const mapped = (((90 - wAz) % 180) + 180) % 180;
+    orientationDeg = mapped > 90 ? mapped - 180 : mapped;
+    appliedNotes.push(
+      `Oryantasyon: Uzun eksen hakim yaz rüzgarına (${city.seasons.summer.windLabel}) paralel hizalandı.`
+    );
+  } else if (p.includes('rüzgara dik') || p.includes('ruzgara dik')) {
+    const wAz = city.seasons.winter.windDirectionDeg;
+    const mapped = (((180 - wAz) % 180) + 180) % 180;
+    orientationDeg = mapped > 90 ? mapped - 180 : mapped;
+    appliedNotes.push(
+      `Oryantasyon: Ana kütle kış rüzgarına (${city.seasons.winter.windLabel}) dik kalkan olarak hizalandı.`
+    );
+  }
 
-      const clearInnerW = uW - sideW * 2;
-      if (wantsPool || funcKey === 'hotel') {
-        const poolW = Number(Math.max(7.5, Math.min(10.5, clearInnerW - 4.2)).toFixed(1));
-        blocks.push(
-          makeBlk(
-            {
-              id: 'res_pool',
-              label: 'Avlu Yüzme Havuzu',
-              role: 'social_atrium',
-              x: 0,
-              z: Number((joinZ + sideD * 0.55).toFixed(2)),
-              width: poolW,
-              depth: 5.8,
-              floors: 1,
-              floorHeight: 0.45,
-              roofType: 'flat_terrace',
-              specialFeature: 'outdoor_pool',
-            },
-            city,
-            funcKey
-          )
-        );
-      }
-      courtyardAreaM2 = Math.round(clearInnerW * sideD);
+  // =========================================================================
+  // 4. KÜTLE ŞEMASI / FORMU VE BLOK SAYISI ÇÖZÜMLEME (HER İFADEYİ YAKALAR)
+  // =========================================================================
+  const requestedCount = parseMassCount(p);
+
+  let form: MassFormKind;
+  if (hasPrompt) {
+    if (p.includes('baza') || p.includes('podyum') || p.includes('kule')) {
+      form = 'podium_tower';
+    } else if (/(?:^|[\s,-])h(?:\s*plan|\s*şek|\s*sek|\s*tip|\s*form|\s*kütle|\s*kutle|[\s,-]|$)/i.test(p)) {
+      form = 'h_shape';
+    } else if (/(?:^|[\s,-])t(?:\s*plan|\s*şek|\s*sek|\s*tip|\s*form|\s*kütle|\s*kutle|[\s,-]|$)/i.test(p)) {
+      form = 't_shape';
+    } else if (
+      /(?:^|[\s,-])[zs](?:\s*plan|\s*şek|\s*sek|\s*tip|\s*form|\s*kütle|\s*kutle|[\s,-]|$)/i.test(p) ||
+      p.includes('zikzak') ||
+      p.includes('çift avlu')
+    ) {
+      form = 'z_shape';
+    } else if (
+      p.includes('merkezi avlu') ||
+      p.includes('kapalı avlu') ||
+      p.includes('iç avlu') ||
+      p.includes('ic avlu') ||
+      p.includes('kare avlu') ||
+      p.includes('4 kanat') ||
+      p.includes('dört kanat') ||
+      /(?:^|[\s,-])o(?:\s*plan|\s*form|\s*kütle)/i.test(p)
+    ) {
+      form = 'courtyard_ring';
+    } else if (
+      /(?:^|[\s,-])u(?:\s*plan|\s*şek|\s*sek|\s*tip|\s*form|\s*kütle|\s*kutle|[\s,-]|$)/i.test(p) ||
+      p.includes('at nalı') ||
+      p.includes('yarı açık avlu')
+    ) {
+      form = 'u_shape';
+    } else if (
+      /(?:^|[\s,-])l(?:\s*plan|\s*şek|\s*sek|\s*tip|\s*form|\s*kütle|\s*kutle|[\s,-]|$)/i.test(p) ||
+      p.includes('köşe kütle') ||
+      p.includes('rüzgar kalkan')
+    ) {
+      form = 'l_shape';
+    } else if (
+      p.includes('paralel') ||
+      p.includes('sıra') ||
+      p.includes('sira') ||
+      p.includes('ikiz') ||
+      p.includes('bant')
+    ) {
+      form = 'parallel_bars';
+    } else if (
+      p.includes('ayrık') ||
+      p.includes('ayrik') ||
+      p.includes('geçirgen') ||
+      p.includes('gecirgen') ||
+      p.includes('rüzgar koridor') ||
+      p.includes('ruzgar koridor') ||
+      p.includes('parçalı') ||
+      p.includes('parcali') ||
+      p.includes('dağınık') ||
+      p.includes('daginik') ||
+      p.includes('şaşırtma') ||
+      p.includes('sasirtma') ||
+      p.includes('pavyon') ||
+      p.includes('kampüs') ||
+      p.includes('kampus')
+    ) {
+      form = 'porous_staggered';
+    } else if (p.includes('kare') || p.includes('küp') || p.includes('kup') || p.includes('noktasal')) {
+      form = 'single_square';
+    } else if (
+      requestedCount === 1 ||
+      p.includes('tek kütle') ||
+      p.includes('tek blok') ||
+      p.includes('monoblok') ||
+      p.includes('kompakt') ||
+      p.includes('lineer') ||
+      p.includes('ince uzun') ||
+      p.includes('prizma')
+    ) {
+      form = 'single_linear';
+    } else if (requestedCount !== null && requestedCount >= 2) {
+      form = requestedCount <= 3 ? 'parallel_bars' : 'campus_cluster';
+    } else if (p.includes('avlu')) {
+      form = 'courtyard_ring';
+    } else {
+      form = 'single_linear';
+    }
+  } else {
+    // OTOMATİK İKLİM + NEM + ÖLÇEK BAŞLANGIÇ KÜTLESİ (Tasarımı Dikte Etmeyen Soyut Öneri)
+    if (hygro.summerRhPct >= 64 && city.seasons.summer.avgTempC >= 21) {
+      // Yüksek nemli iklim: Hava akışına izin veren ayrık / geçirgen kütleler
+      form = targetAreaM2 <= 900 ? 'single_linear' : 'porous_staggered';
+    } else if (city.climateType === 'hot_arid') {
+      // Sıcak-kurak düşük nemli iklim: Kendi kendini gölgeleyen avlu veya L kütlesi
+      form = targetAreaM2 <= 850 ? 'l_shape' : 'courtyard_ring';
+    } else if (city.climateType === 'cold_mountain') {
+      // Soğuk iklim: Düşük S/V yüzey-hacim oranlı kompakt veya rüzgar kalkanlı L kütle
+      form = targetAreaM2 <= 1800 ? 'single_linear' : 'l_shape';
+    } else {
+      // Ilıman iklim: Güneye açılan U veya L kütle
+      form = targetAreaM2 <= 750 ? 'single_linear' : targetAreaM2 <= 2200 ? 'l_shape' : 'u_shape';
     }
   }
 
-  // =========================================================================
-  // TİP 7: FABRİKA / ATÖLYE / TARIMSAL İŞLİK (SIFIR ÇAKIŞMALI HOL + ÖN OFİS)
-  // =========================================================================
-  else if (funcKey === 'industrial' || funcKey === 'atelier' || funcKey === 'agro') {
-    const hallW = Number(Math.max(22, Math.min(44, Math.sqrt(targetAreaM2 * 0.85))).toFixed(1));
-    const hallD = Number(Math.max(16, hallW * 0.66).toFixed(1));
-    const hallZ = -5;
-    const offD = 8.5;
-    const offZ = Number((hallZ + hallD / 2 + offD / 2).toFixed(2));
+  // Varsayılan kat sayısı ölçek hesabı
+  const defaultFloors =
+    baseFloors ??
+    (targetAreaM2 <= 450
+      ? 2
+      : targetAreaM2 <= 1600
+        ? 3
+        : targetAreaM2 <= 4200
+          ? 4
+          : targetAreaM2 <= 8000
+            ? 5
+            : 6);
 
+  const slimDepth =
+    p.includes('ince') || p.includes('dar')
+      ? 9.0
+      : p.includes('derin') || p.includes('kalın')
+        ? 15.5
+        : hygro.summerRhPct >= 64
+          ? 10.5
+          : Math.min(13.5, prog.idealMaxDepthM || 12.5);
+
+  const blocks: MassBlock[] = [];
+  let courtyardAreaM2 = 0;
+  let summaryTitle = 'Yalın Soyut Kütle Etüdü';
+
+  // =========================================================================
+  // 5. SEÇİLEN KÜTLE ŞEMASINI SIFIR ÇAKIŞMAYLA OLUŞTUR
+  // =========================================================================
+  if (form === 'single_square') {
+    const fl = defaultFloors;
+    const fp = targetAreaM2 / fl;
+    const side = explicitWidthM ?? Math.max(10, Math.min(38, Math.sqrt(fp)));
     blocks.push(
-      makeBlk(
-        {
-          id: 'ind_main_hall',
-          label: funcKey === 'agro' ? 'Üretim & Mahzen Holü' : 'Ana Üretim & Atölye Holü',
-          role: 'north_daylight',
-          x: 0,
-          z: hallZ,
-          basementFloors: funcKey === 'agro' ? Math.max(1, promptBasements) : promptBasements,
-          width: hallW,
-          depth: hallD,
-          floors: 1,
-          floorHeight: funcKey === 'industrial' ? 7.2 : 5.5,
-          roofType: promptRoof ?? (funcKey === 'agro' ? 'gable' : 'sawtooth'),
-          sawtoothCount: 4,
-          hasPvPanels: true,
-          glazingStyle: 'minimal_hall',
-          customWallHex: wallHexOverride ?? (funcKey === 'agro' ? '#D9CFC1' : '#E2E4E8'),
-          customRoofHex: roofHexOverride ?? '#334155',
-        },
-        city,
-        funcKey
-      ),
-      makeBlk(
-        {
-          id: 'ind_office_front',
-          label: funcKey === 'agro' ? 'Tadım, Satış & İdari Pavyon' : 'Güney Tasarım & İdari Ofis Bloğu',
-          role: 'primary_living',
-          x: 0,
-          z: offZ,
-          width: Number((hallW * 0.65).toFixed(1)),
-          depth: offD,
-          floors: promptFloors ?? 2,
-          floorHeight: 3.6,
-          roofType: 'flat_terrace',
-          specialFeature: funcKey === 'agro' ? 'arcade' : 'entrance_canopy',
-          glazingStyle: funcKey === 'agro' ? 'punched' : 'curtain_wall',
-          customWallHex: wallHexOverride ?? regionalWallPrimary,
-        },
-        city,
-        funcKey
-      )
+      makeAbstractBlk({
+        id: 'mass_sq_1',
+        label: 'Kompakt Kare Kütle',
+        role: 'primary_living',
+        x: 0,
+        z: 0,
+        yOffsetM: globalYOffsetM,
+        basementFloors,
+        width: side,
+        depth: explicitDepthM ?? side,
+        floors: fl,
+        floorHeight: fh,
+        roofType: explicitRoof,
+        roofPitchDeg: explicitPitch,
+      })
     );
-    courtyardAreaM2 = Math.round(hallW * 8);
-  }
-
-  // =========================================================================
-  // TİP 8: KÜLTÜR / KÜTÜPHANE / OFİS / BELEDİYE / ÇARŞI / KARMA / ÖZEL (SIFIR ÇAKIŞMA)
-  // =========================================================================
-  else {
-    const fl = promptFloors ?? Math.max(2, Math.min(6, Math.round(targetAreaM2 / 850)));
-    const wMain = Number(Math.max(30, Math.min(42, Math.sqrt((targetAreaM2 / fl) * 1.05))).toFixed(1));
-    const dMain = 12.0;
-    const isCurtain = funcKey === 'office' || funcKey === 'public_gov' || funcKey === 'mixed';
-    const hasArcade = funcKey === 'commercial' || funcKey === 'mixed';
-
-    const northZ = -11;
-    const joinZ = northZ + dMain / 2;
-    const sideW = 10.5;
-    const sideD = 14.5;
-    const sideZ = Number((joinZ + sideD / 2).toFixed(2));
-
+    summaryTitle = 'Kompakt Noktasal / Kare Soyut Kütle (Minimum S/V)';
+    if (hasPrompt) appliedNotes.push('Şema: 1:1 kompakt kare soyut prizma oluşturuldu.');
+  } else if (form === 'single_linear') {
+    const fl = defaultFloors;
+    const fp = targetAreaM2 / fl;
+    const targetRatio =
+      p.includes('ince') || p.includes('uzun')
+        ? 2.6
+        : (hygro.orientation.recommendedAspectRatioMin +
+            hygro.orientation.recommendedAspectRatioMax) /
+          2;
+    const d = explicitDepthM ?? Math.max(8, Math.min(18, Math.sqrt(fp / targetRatio)));
+    const w = explicitWidthM ?? Math.max(14, Math.min(48, fp / d));
     blocks.push(
-      makeBlk(
-        {
-          id: 'gen_north',
+      makeAbstractBlk({
+        id: 'mass_lin_1',
+        label: 'Ana Lineer Soyut Kütle',
+        role: 'primary_living',
+        x: 0,
+        z: 0,
+        yOffsetM: globalYOffsetM,
+        basementFloors,
+        width: w,
+        depth: d,
+        floors: fl,
+        floorHeight: fh,
+        roofType: explicitRoof,
+        roofPitchDeg: explicitPitch,
+      })
+    );
+    summaryTitle = `Yalın Lineer Prizma (En/Boy 1:${(w / d).toFixed(1)})`;
+    if (hasPrompt) appliedNotes.push('Şema: Tekil lineer soyut prizma oluşturuldu.');
+  } else if (form === 'parallel_bars') {
+    const barCount = Math.max(2, Math.min(6, requestedCount ?? 2));
+    const flBase = defaultFloors;
+    const d = explicitDepthM ?? Math.max(8.5, Math.min(12.5, slimDepth));
+    const perBarFp = targetAreaM2 / (barCount * flBase);
+    const w = explicitWidthM ?? Math.max(16, Math.min(42, perBarFp / d));
+
+    // Kış güneşi gölge mesafesine göre kütleler arası boşluk
+    const southRefFloors =
+      southFloorOverride ?? (wantsStepped ? Math.max(1, flBase - 1) : flBase);
+    const clearGap = Math.max(
+      9,
+      Math.min(16, southRefFloors * fh * Math.min(1.45, hygro.orientation.minSolarSpacingMultiplierDH))
+    );
+    const pitchZ = d + clearGap;
+    const totalSpanZ = (barCount - 1) * pitchZ;
+
+    for (let i = 0; i < barCount; i++) {
+      // i=0 en Kuzey (-Z), i=barCount-1 en Güney (+Z)
+      const zPos = -totalSpanZ / 2 + i * pitchZ;
+      let barFloors = flBase;
+      if (northFloorOverride !== null && i === 0) barFloors = northFloorOverride;
+      else if (southFloorOverride !== null && i === barCount - 1) barFloors = southFloorOverride;
+      else if (wantsStepped) {
+        barFloors = Math.max(1, flBase + Math.round((barCount - 1 - i) - (barCount - 1) / 2));
+      }
+
+      blocks.push(
+        makeAbstractBlk({
+          id: `mass_par_${i + 1}`,
           label:
-            funcKey === 'cultural' || funcKey === 'library'
-              ? 'Kuzey Sergi / Okuma Salonu'
-              : 'Ana Kuzey Kütle Bloğu',
-          role: 'north_daylight',
+            i === 0
+              ? `Kuzey Kütle #1`
+              : i === barCount - 1
+                ? `Güney Kütle #${i + 1}`
+                : `Orta Kütle #${i + 1}`,
+          role: i === 0 ? 'north_daylight' : i === barCount - 1 ? 'primary_living' : 'social_atrium',
           x: 0,
-          z: northZ,
-          basementFloors: promptBasements,
-          width: wMain,
-          depth: dMain,
-          floors: fl,
-          floorHeight: funcKey === 'cultural' ? 4.6 : 3.8,
-          roofType:
-            promptRoof ??
-            (funcKey === 'cultural' || funcKey === 'library' ? 'sawtooth' : 'flat_terrace'),
-          glazingStyle: isCurtain ? 'curtain_wall' : 'punched',
-          specialFeature: hasArcade ? 'arcade' : undefined,
-          customWallHex: wallHexOverride ?? regionalWallPrimary,
-          customRoofHex: roofHexOverride ?? '#475569',
-        },
-        city,
-        funcKey
-      )
-    );
-
-    if (!isCompactPrompt) {
-      blocks.push(
-        makeBlk(
-          {
-            id: 'gen_west',
-            label:
-              funcKey === 'cultural' || wantsAuditorium
-                ? 'Oditoryum / Konferans Salonu'
-                : 'Batı Çalışma & İdari Kanat',
-            role: 'service_buffer',
-            x: Number((-wMain / 2 + sideW / 2).toFixed(2)),
-            z: sideZ,
-            width: sideW,
-            depth: sideD,
-            floors: funcKey === 'cultural' ? Math.max(1, fl - 1) : fl,
-            floorHeight: 3.8,
-            roofType: promptRoof ?? 'mono_pitch',
-            ridgeDirection: 'NS',
-            glazingStyle: funcKey === 'cultural' ? 'minimal_hall' : 'punched',
-            customWallHex: wallHexOverride ?? regionalWallSecondary,
-          },
-          city,
-          funcKey
-        )
+          z: zPos,
+          yOffsetM: globalYOffsetM,
+          basementFloors: i === 0 ? basementFloors : 0,
+          width: w,
+          depth: d,
+          floors: barFloors,
+          floorHeight: fh,
+          roofType: explicitRoof,
+          roofPitchDeg: explicitPitch,
+        })
       );
-
-      if (!isLShapePrompt) {
-        blocks.push(
-          makeBlk(
-            {
-              id: 'gen_east',
-              label: 'Doğu Kanat & Giriş Fuayesi',
-              role: 'social_atrium',
-              x: Number((wMain / 2 - sideW / 2).toFixed(2)),
-              z: sideZ,
-              width: sideW,
-              depth: sideD,
-              floors: Math.max(1, fl - 1),
-              floorHeight: 3.8,
-              roofType: promptRoof ?? 'flat_terrace',
-              specialFeature: 'entrance_canopy',
-              glazingStyle: 'curtain_wall',
-              customWallHex: wallHexOverride ?? '#E2E8F0',
-            },
-            city,
-            funcKey
-          )
-        );
-      }
     }
-    courtyardAreaM2 = Math.round((wMain - sideW * 2) * sideD);
+    courtyardAreaM2 = Math.round(w * clearGap * (barCount - 1));
+    summaryTitle = `${barCount} Paralel Lineer Kütle (Güneş Açıklığı ${clearGap.toFixed(1)} m)`;
+    if (hasPrompt) {
+      appliedNotes.push(
+        `Şema: Aralarında ${clearGap.toFixed(1)} m güneş/havalandırma koridoru bulunan ${barCount} paralel kütle kuruldu.`
+      );
+    }
+  } else if (form === 'porous_staggered') {
+    const count = Math.max(2, Math.min(7, requestedCount ?? 3));
+    const flBase = defaultFloors;
+    const d = explicitDepthM ?? Math.max(8.5, Math.min(11.5, slimDepth));
+    const perFp = targetAreaM2 / (count * flBase);
+    const w = explicitWidthM ?? Math.max(13, Math.min(28, perFp / d));
+
+    const rowGapZ = d + Math.max(7.5, flBase * fh * 0.85);
+    for (let i = 0; i < count; i++) {
+      const row = i % 2;
+      const col = Math.floor(i / 2);
+      const totalCols = Math.ceil(count / 2);
+      const xShift =
+        totalCols === 1
+          ? (i - (count - 1) / 2) * (w * 0.65)
+          : (col - (totalCols - 1) / 2) * (w + 6.5) + (row === 1 ? w * 0.28 : -w * 0.28);
+      const zShift =
+        count <= 3
+          ? (i - (count - 1) / 2) * (d + 6.5)
+          : (row - 0.5) * rowGapZ;
+
+      const fl = wantsStepped ? Math.max(1, flBase + (1 - row)) : flBase;
+
+      blocks.push(
+        makeAbstractBlk({
+          id: `mass_por_${i + 1}`,
+          label: `Geçirgen Kütle #${i + 1}`,
+          role: i === 0 ? 'north_daylight' : i % 2 === 1 ? 'primary_living' : 'social_atrium',
+          x: Math.max(-24, Math.min(24, xShift)),
+          z: Math.max(-20, Math.min(20, zShift)),
+          yOffsetM: globalYOffsetM,
+          basementFloors: i === 0 ? basementFloors : 0,
+          width: w,
+          depth: d,
+          floors: fl,
+          floorHeight: fh,
+          roofType: explicitRoof,
+          roofPitchDeg: explicitPitch,
+        })
+      );
+    }
+    courtyardAreaM2 = Math.round(w * count * 5.5);
+    summaryTitle = `Rüzgar Koridorlu Ayrık / Geçirgen ${count} Kütle`;
+    if (hasPrompt) {
+      appliedNotes.push(
+        `Şema: Nem ve doğal havalandırma koridorları oluşturan şaşırtmalı ${count} ayrık kütle kuruldu.`
+      );
+    }
+  } else if (form === 'l_shape') {
+    const nFl = northFloorOverride ?? defaultFloors;
+    const wFl = southFloorOverride ?? (wantsStepped ? Math.max(1, nFl - 1) : nFl);
+    const totalFp = targetAreaM2 / ((nFl + wFl) / 2);
+    const d = explicitDepthM ?? Math.max(8.0, Math.min(13.0, slimDepth));
+    const armW = explicitWidthM ?? Math.max(18, Math.min(38, totalFp / (d * 1.62)));
+    const legD = Math.max(11, Math.min(26, armW * 0.68));
+
+    const placeEastLeg = p.includes('doğu kol') || p.includes('kuzeydoğu l');
+    const placeSouthBar = p.includes('güney bar') || p.includes('kuzeye açık');
+
+    const totalD = d + legD;
+    const barZ = placeSouthBar ? totalD / 2 - d / 2 : -totalD / 2 + d / 2;
+    const legZ = placeSouthBar ? barZ - d / 2 - legD / 2 : barZ + d / 2 + legD / 2;
+    const legX = placeEastLeg ? armW / 2 - d / 2 : -armW / 2 + d / 2;
+
+    blocks.push(
+      makeAbstractBlk({
+        id: 'mass_l_bar',
+        label: placeSouthBar ? 'Güney Ana Kütle Kolu' : 'Kuzey Ana Kütle Kolu',
+        role: placeSouthBar ? 'primary_living' : 'north_daylight',
+        x: 0,
+        z: barZ,
+        yOffsetM: globalYOffsetM,
+        basementFloors,
+        width: armW,
+        depth: d,
+        floors: nFl,
+        floorHeight: fh,
+        roofType: explicitRoof,
+        roofPitchDeg: explicitPitch,
+      }),
+      makeAbstractBlk({
+        id: 'mass_l_leg',
+        label: placeEastLeg ? 'Doğu Yan Kütle Kolu' : 'Batı Rüzgar Kalkanı Kolu',
+        role: 'service_buffer',
+        x: legX,
+        z: legZ,
+        yOffsetM: globalYOffsetM,
+        basementFloors: 0,
+        width: d,
+        depth: legD,
+        floors: wFl,
+        floorHeight: fh,
+        roofType: explicitRoof,
+        roofPitchDeg: explicitPitch,
+      })
+    );
+    courtyardAreaM2 = Math.round(Math.max(6, armW - d) * legD);
+    summaryTitle = 'L-Formu Rüzgar Kalkanı & Güney Avlu Kütlesi';
+    if (hasPrompt) appliedNotes.push('Şema: 90° sıfır çakışmalı L-kütle kompozisyonu kuruldu.');
+  } else if (form === 'u_shape') {
+    const fl = northFloorOverride ?? defaultFloors;
+    const sideFl = southFloorOverride ?? (wantsStepped ? Math.max(1, fl - 1) : fl);
+    const d = explicitDepthM ?? Math.max(8.0, Math.min(12.5, slimDepth));
+    const totalFp = targetAreaM2 / ((fl + sideFl * 2) / 3);
+    const uWidth = explicitWidthM ?? Math.max(24, Math.min(44, totalFp / (d * 2.1)));
+    const wingLen = Math.max(11, Math.min(24, (totalFp - uWidth * d) / Math.max(8, 2 * d)));
+
+    const openNorth = p.includes('kuzeye açık') || p.includes('kuzeye bakan u');
+    const totalD = d + wingLen;
+    const backZ = openNorth ? totalD / 2 - d / 2 : -totalD / 2 + d / 2;
+    const wingZ = openNorth ? backZ - d / 2 - wingLen / 2 : backZ + d / 2 + wingLen / 2;
+    const wingX = uWidth / 2 - d / 2;
+
+    blocks.push(
+      makeAbstractBlk({
+        id: 'mass_u_back',
+        label: openNorth ? 'Güney Sırt Kütlesi' : 'Kuzey Sırt Kütlesi',
+        role: 'north_daylight',
+        x: 0,
+        z: backZ,
+        yOffsetM: globalYOffsetM,
+        basementFloors,
+        width: uWidth,
+        depth: d,
+        floors: fl,
+        floorHeight: fh,
+        roofType: explicitRoof,
+        roofPitchDeg: explicitPitch,
+      }),
+      makeAbstractBlk({
+        id: 'mass_u_west',
+        label: 'Batı Yan Kolu (Tampon Kütle)',
+        role: 'service_buffer',
+        x: -wingX,
+        z: wingZ,
+        yOffsetM: globalYOffsetM,
+        basementFloors: 0,
+        width: d,
+        depth: wingLen,
+        floors: sideFl,
+        floorHeight: fh,
+        roofType: explicitRoof,
+        roofPitchDeg: explicitPitch,
+      }),
+      makeAbstractBlk({
+        id: 'mass_u_east',
+        label: 'Doğu Yan Kolu (Sabah Işığı Kütlesi)',
+        role: 'primary_living',
+        x: wingX,
+        z: wingZ,
+        yOffsetM: globalYOffsetM,
+        basementFloors: 0,
+        width: d,
+        depth: wingLen,
+        floors: sideFl,
+        floorHeight: fh,
+        roofType: explicitRoof,
+        roofPitchDeg: explicitPitch,
+      })
+    );
+    courtyardAreaM2 = Math.round(Math.max(8, uWidth - d * 2) * wingLen);
+    summaryTitle = openNorth
+      ? 'Kuzeye Açılan U-Kütle Düzeni'
+      : 'Güneye Açılan U-Kütle & Avlu Düzeni';
+    if (hasPrompt) appliedNotes.push('Şema: Sıfır çakışmalı 3 kanatlı U-kütle kuruldu.');
+  } else if (form === 'h_shape') {
+    const fl = defaultFloors;
+    const bridgeFl = wantsStepped ? Math.max(1, fl - 1) : fl;
+    const d = explicitDepthM ?? Math.max(8.0, Math.min(11.5, slimDepth));
+    const wingLen = Math.max(20, Math.min(36, Math.sqrt((targetAreaM2 / fl) * 0.95)));
+    const bridgeSpan = Math.max(10, Math.min(20, wingLen * 0.52));
+    const wingX = bridgeSpan / 2 + d / 2;
+
+    blocks.push(
+      makeAbstractBlk({
+        id: 'mass_h_west',
+        label: 'Batı Dikey Kanat Kütlesi',
+        role: 'service_buffer',
+        x: -wingX,
+        z: 0,
+        yOffsetM: globalYOffsetM,
+        basementFloors,
+        width: d,
+        depth: wingLen,
+        floors: fl,
+        floorHeight: fh,
+        roofType: explicitRoof,
+        roofPitchDeg: explicitPitch,
+      }),
+      makeAbstractBlk({
+        id: 'mass_h_east',
+        label: 'Doğu Dikey Kanat Kütlesi',
+        role: 'primary_living',
+        x: wingX,
+        z: 0,
+        yOffsetM: globalYOffsetM,
+        basementFloors: 0,
+        width: d,
+        depth: wingLen,
+        floors: fl,
+        floorHeight: fh,
+        roofType: explicitRoof,
+        roofPitchDeg: explicitPitch,
+      }),
+      makeAbstractBlk({
+        id: 'mass_h_bridge',
+        label: 'Merkez Bağlantı Kütlesi',
+        role: 'social_atrium',
+        x: 0,
+        z: 0,
+        yOffsetM: globalYOffsetM,
+        basementFloors: 0,
+        width: bridgeSpan,
+        depth: d * 0.92,
+        floors: bridgeFl,
+        floorHeight: fh,
+        roofType: explicitRoof,
+        roofPitchDeg: explicitPitch,
+      })
+    );
+    courtyardAreaM2 = Math.round(bridgeSpan * (wingLen - d));
+    summaryTitle = 'H-Formu Çift Avlulu Kütle Düzeni';
+    appliedNotes.push('Şema: Kuzey ve güney cephede iki yarı-açık avlu üreten H-kütle kuruldu.');
+  } else if (form === 't_shape') {
+    const fl = northFloorOverride ?? defaultFloors;
+    const stemFl = southFloorOverride ?? (wantsStepped ? Math.max(1, fl - 1) : fl);
+    const d = explicitDepthM ?? Math.max(8.5, Math.min(12.5, slimDepth));
+    const topW = explicitWidthM ?? Math.max(22, Math.min(42, (targetAreaM2 / fl) / (d * 1.6)));
+    const stemLen = Math.max(12, Math.min(24, topW * 0.58));
+    const totalD = d + stemLen;
+    const barZ = -totalD / 2 + d / 2;
+    const stemZ = barZ + d / 2 + stemLen / 2;
+
+    blocks.push(
+      makeAbstractBlk({
+        id: 'mass_t_bar',
+        label: 'Kuzey Ana Bar Kütlesi',
+        role: 'north_daylight',
+        x: 0,
+        z: barZ,
+        yOffsetM: globalYOffsetM,
+        basementFloors,
+        width: topW,
+        depth: d,
+        floors: fl,
+        floorHeight: fh,
+        roofType: explicitRoof,
+        roofPitchDeg: explicitPitch,
+      }),
+      makeAbstractBlk({
+        id: 'mass_t_stem',
+        label: 'Güney Orta Kol Kütlesi',
+        role: 'primary_living',
+        x: 0,
+        z: stemZ,
+        yOffsetM: globalYOffsetM,
+        basementFloors: 0,
+        width: d,
+        depth: stemLen,
+        floors: stemFl,
+        floorHeight: fh,
+        roofType: explicitRoof,
+        roofPitchDeg: explicitPitch,
+      })
+    );
+    courtyardAreaM2 = Math.round((topW - d) * stemLen * 0.6);
+    summaryTitle = 'T-Formu Kütle Düzeni';
+    appliedNotes.push('Şema: Doğu ve batıda iki açık cephe cebi tanımlayan T-kütle kuruldu.');
+  } else if (form === 'z_shape') {
+    const fl = defaultFloors;
+    const d = explicitDepthM ?? Math.max(8.0, Math.min(11.0, slimDepth));
+    const barW = explicitWidthM ?? Math.max(16, Math.min(28, (targetAreaM2 / fl) / (d * 2.4)));
+    const linkLen = Math.max(10, Math.min(16, barW * 0.58));
+
+    blocks.push(
+      makeAbstractBlk({
+        id: 'mass_z_north',
+        label: 'Kuzeybatı Kol Kütlesi',
+        role: 'north_daylight',
+        x: -(barW / 2 - d / 2),
+        z: -(linkLen / 2 + d / 2),
+        yOffsetM: globalYOffsetM,
+        basementFloors,
+        width: barW,
+        depth: d,
+        floors: northFloorOverride ?? fl,
+        floorHeight: fh,
+        roofType: explicitRoof,
+        roofPitchDeg: explicitPitch,
+      }),
+      makeAbstractBlk({
+        id: 'mass_z_mid',
+        label: 'Merkez Omurga Kütlesi',
+        role: 'social_atrium',
+        x: 0,
+        z: 0,
+        yOffsetM: globalYOffsetM,
+        basementFloors: 0,
+        width: d,
+        depth: linkLen,
+        floors: fl,
+        floorHeight: fh,
+        roofType: explicitRoof,
+        roofPitchDeg: explicitPitch,
+      }),
+      makeAbstractBlk({
+        id: 'mass_z_south',
+        label: 'Güneydoğu Kol Kütlesi',
+        role: 'primary_living',
+        x: barW / 2 - d / 2,
+        z: linkLen / 2 + d / 2,
+        yOffsetM: globalYOffsetM,
+        basementFloors: 0,
+        width: barW,
+        depth: d,
+        floors: southFloorOverride ?? (wantsStepped ? Math.max(1, fl - 1) : fl),
+        floorHeight: fh,
+        roofType: explicitRoof,
+        roofPitchDeg: explicitPitch,
+      })
+    );
+    courtyardAreaM2 = Math.round((barW - d) * linkLen);
+    summaryTitle = 'Z-Formu Kademeli Çift Avlu Kütlesi';
+    appliedNotes.push('Şema: İki zıt yönde avlu tanımlayan kademeli Z-kütle oluşturuldu.');
+  } else if (form === 'courtyard_ring') {
+    const fl = northFloorOverride ?? defaultFloors;
+    const southFl =
+      southFloorOverride ??
+      (city.climateType === 'hot_arid' && !wantsStepped ? fl : Math.max(1, fl - 1));
+    const d = explicitDepthM ?? Math.max(7.5, Math.min(11.0, slimDepth));
+    const ringFp = targetAreaM2 / ((fl * 3 + southFl) / 4);
+    const outerW = explicitWidthM ?? Math.max(26, Math.min(44, (ringFp / d + 4 * d) * 0.54));
+    const outerD = Math.max(24, Math.min(38, outerW * 0.86));
+    const innerW = Math.max(8, outerW - d * 2);
+    const innerD = Math.max(8, outerD - d * 2);
+
+    blocks.push(
+      makeAbstractBlk({
+        id: 'mass_cy_n',
+        label: 'Kuzey Kanadı',
+        role: 'north_daylight',
+        x: 0,
+        z: -(innerD / 2 + d / 2),
+        yOffsetM: globalYOffsetM,
+        basementFloors,
+        width: outerW,
+        depth: d,
+        floors: fl,
+        floorHeight: fh,
+        roofType: explicitRoof,
+        roofPitchDeg: explicitPitch,
+      }),
+      makeAbstractBlk({
+        id: 'mass_cy_s',
+        label: 'Güney Kanadı',
+        role: 'primary_living',
+        x: 0,
+        z: innerD / 2 + d / 2,
+        yOffsetM: globalYOffsetM,
+        basementFloors: 0,
+        width: outerW,
+        depth: d,
+        floors: southFl,
+        floorHeight: fh,
+        roofType: explicitRoof,
+        roofPitchDeg: explicitPitch,
+      }),
+      makeAbstractBlk({
+        id: 'mass_cy_w',
+        label: 'Batı Tampon Kanadı',
+        role: 'service_buffer',
+        x: -(innerW / 2 + d / 2),
+        z: 0,
+        yOffsetM: globalYOffsetM,
+        basementFloors: 0,
+        width: d,
+        depth: innerD,
+        floors: fl,
+        floorHeight: fh,
+        roofType: explicitRoof,
+        roofPitchDeg: explicitPitch,
+      }),
+      makeAbstractBlk({
+        id: 'mass_cy_e',
+        label: 'Doğu Kanadı',
+        role: 'social_atrium',
+        x: innerW / 2 + d / 2,
+        z: 0,
+        yOffsetM: globalYOffsetM,
+        basementFloors: 0,
+        width: d,
+        depth: innerD,
+        floors: fl,
+        floorHeight: fh,
+        roofType: explicitRoof,
+        roofPitchDeg: explicitPitch,
+      })
+    );
+    courtyardAreaM2 = Math.round(innerW * innerD);
+    summaryTitle = `Merkezi Avlulu 4 Kanatlı Kütle (${courtyardAreaM2} m² Avlu)`;
+    if (hasPrompt) {
+      appliedNotes.push(
+        `Şema: Ortasında ${courtyardAreaM2} m² gölgeli mikroiklim boşluğu bırakan 4 kanatlı avlu kütlesi kuruldu.`
+      );
+    }
+  } else if (form === 'podium_tower') {
+    const podiumFloors = southFloorOverride ?? 2;
+    const towerFloors = northFloorOverride ?? Math.max(4, defaultFloors + 2);
+    const podiumW = explicitWidthM ?? Math.max(24, Math.min(42, Math.sqrt(targetAreaM2 * 0.34)));
+    const podiumD = explicitDepthM ?? Math.max(18, Math.min(32, podiumW * 0.76));
+    const towerW = Math.max(12, Math.min(24, podiumW * 0.56));
+    const towerD = Math.max(10, Math.min(16, podiumD * 0.48));
+
+    blocks.push(
+      makeAbstractBlk({
+        id: 'mass_podium',
+        label: 'Alt Yatay Baza (Podyum) Kütlesi',
+        role: 'social_atrium',
+        x: 0,
+        z: 2,
+        yOffsetM: globalYOffsetM,
+        basementFloors,
+        width: podiumW,
+        depth: podiumD,
+        floors: podiumFloors,
+        floorHeight: fh,
+        roofType: 'flat_abstract',
+      }),
+      makeAbstractBlk({
+        id: 'mass_tower',
+        label: 'Üst Dikey Kule Kütlesi',
+        role: 'primary_living',
+        x: -podiumW * 0.12,
+        z: 2 - podiumD * 0.16,
+        yOffsetM: globalYOffsetM + podiumFloors * fh,
+        basementFloors: 0,
+        width: towerW,
+        depth: towerD,
+        floors: towerFloors,
+        floorHeight: fh,
+        roofType: explicitRoof,
+        roofPitchDeg: explicitPitch,
+      })
+    );
+    courtyardAreaM2 = Math.round(podiumW * podiumD - towerW * towerD);
+    summaryTitle = `Baza (${podiumFloors}K) + Üst Kule (${towerFloors}K) Kütle Kurgusu`;
+    appliedNotes.push(
+      `Şema: ${podiumFloors} katlı yatay baza üzerinde çakışmasız yükselen ${towerFloors} katlı üst kütle kuruldu.`
+    );
+  } else {
+    // campus_cluster: N adet çakışmasız kütle (örn. "4 kütle", "5 blok", "6 parça")
+    const count = Math.max(2, Math.min(9, requestedCount ?? 4));
+    const cols = count <= 4 ? 2 : 3;
+    const rows = Math.ceil(count / cols);
+    const fl = defaultFloors;
+    const perFp = targetAreaM2 / (count * fl);
+    const d = explicitDepthM ?? Math.max(8.5, Math.min(12.5, Math.sqrt(perFp * 0.65)));
+    const w = explicitWidthM ?? Math.max(11, Math.min(20, perFp / d));
+    const gapX = 6.5;
+    const gapZ = 7.5;
+
+    for (let i = 0; i < count; i++) {
+      const r = Math.floor(i / cols);
+      const c = i % cols;
+      const x = (c - (cols - 1) / 2) * (w + gapX);
+      const z = (r - (rows - 1) / 2) * (d + gapZ);
+      const itemFl = wantsStepped ? Math.max(1, fl + (rows - 1 - r)) : fl;
+
+      blocks.push(
+        makeAbstractBlk({
+          id: `mass_cl_${i + 1}`,
+          label: `Kütle #${i + 1}`,
+          role: r === 0 ? 'north_daylight' : r === rows - 1 ? 'primary_living' : 'social_atrium',
+          x,
+          z,
+          yOffsetM: globalYOffsetM,
+          basementFloors: i === 0 ? basementFloors : 0,
+          width: w,
+          depth: d,
+          floors: itemFl,
+          floorHeight: fh,
+          roofType: explicitRoof,
+          roofPitchDeg: explicitPitch,
+        })
+      );
+    }
+    courtyardAreaM2 = Math.round(count * gapX * gapZ * 2.2);
+    summaryTitle = `${count} Parçalı Çoklu Kütle Dizilimi`;
+    appliedNotes.push(`Şema: Aralarında rüzgar ve günışığı koridorları bulunan ${count} ayrı kütle oluşturuldu.`);
   }
 
   return {
@@ -1572,5 +1161,6 @@ export function buildRealisticArchitecturalMassing(
     courtyardAreaM2,
     orientationDeg,
     appliedNotes,
+    summaryTitle,
   };
 }
