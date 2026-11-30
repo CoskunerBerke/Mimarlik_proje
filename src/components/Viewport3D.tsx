@@ -22,10 +22,13 @@ import {
   TerrainSamplerConfig,
 } from '../engine/terrainMeshHelper';
 import { Imported3DModelData, PlanUnderlayData } from '../engine/projectFileImporter';
+import { OsmBuildingFootprint } from '../engine/osmNeighborsEngine';
 import {
+  Building2,
   Compass,
   Eye,
   FileUp,
+  Flame,
   Layers,
   Maximize2,
   Minimize2,
@@ -44,6 +47,8 @@ interface Viewport3DProps {
   site: SiteParameters;
   blocks: MassBlock[];
   neighbors: NeighborContextBlock[];
+  osmBuildings?: OsmBuildingFootprint[];
+  osmLoading?: boolean;
   selectedBlockId: string | null;
   onSelectBlock: (id: string | null) => void;
   globalOrientationDeg: number;
@@ -59,6 +64,33 @@ interface Viewport3DProps {
   planUnderlay?: PlanUnderlayData | null;
   imported3DModel?: Imported3DModelData | null;
   onDropProjectFile?: (file: File) => void;
+}
+
+/** 0..12+ saat güneşlenme değerini Ladybug / Forma tarzı mimari ısı haritası rengine çevirir */
+function sunHoursToColor(hours: number, maxRefHours: number): THREE.Color {
+  const t = Math.max(0, Math.min(1, hours / Math.max(6, maxRefHours)));
+  // 0.0: #1E3A8A (derin gölge) -> 0.30: #0284C7 -> 0.55: #FACC15 -> 0.80: #F97316 -> 1.0: #DC2626
+  const stops: Array<{ p: number; c: [number, number, number] }> = [
+    { p: 0.0, c: [0.12, 0.23, 0.54] },
+    { p: 0.28, c: [0.02, 0.52, 0.78] },
+    { p: 0.52, c: [0.15, 0.72, 0.52] },
+    { p: 0.72, c: [0.96, 0.78, 0.1] },
+    { p: 0.88, c: [0.96, 0.45, 0.09] },
+    { p: 1.0, c: [0.85, 0.16, 0.14] },
+  ];
+  for (let i = 0; i < stops.length - 1; i++) {
+    const a = stops[i];
+    const b = stops[i + 1];
+    if (t >= a.p && t <= b.p) {
+      const f = (t - a.p) / Math.max(0.001, b.p - a.p);
+      return new THREE.Color(
+        a.c[0] + (b.c[0] - a.c[0]) * f,
+        a.c[1] + (b.c[1] - a.c[1]) * f,
+        a.c[2] + (b.c[2] - a.c[2]) * f
+      );
+    }
+  }
+  return new THREE.Color(0.85, 0.16, 0.14);
 }
 
 const ROLE_COLORS: Record<SpaceZoneRole, string> = {
@@ -644,6 +676,8 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   site,
   blocks,
   neighbors,
+  osmBuildings = [],
+  osmLoading = false,
   selectedBlockId,
   onSelectBlock,
   globalOrientationDeg,
@@ -674,6 +708,14 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
 
   const [showSunPath, setShowSunPath] = useState(true);
   const [showWindFlow, setShowWindFlow] = useState(true);
+  const [showOsmContext, setShowOsmContext] = useState(true);
+  const [showSunHoursHeatmap, setShowSunHoursHeatmap] = useState(false);
+  const [sunHoursSummary, setSunHoursSummary] = useState<{
+    avgHours: number;
+    maxHours: number;
+    shadedUnder4Pct: number;
+    dayLengthH: number;
+  } | null>(null);
   const [visualMode, setVisualMode] = useState<MassingVisualMode>('abstract');
   const [isPlayingDay, setIsPlayingDay] = useState(false);
   const [isDraggingFile, setIsDraggingFile] = useState(false);
@@ -726,7 +768,12 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
 
     const isMobileScreen = window.innerWidth < 640;
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    const renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      powerPreference: 'high-performance',
+      preserveDrawingBuffer: true,
+    });
+    renderer.domElement.id = 'iklimform-3d-canvas';
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, isMobileScreen ? 1.5 : 2));
     renderer.setSize(el.clientWidth, el.clientHeight);
     renderer.shadowMap.enabled = true;
@@ -1785,9 +1832,184 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       e.position.copy(m.position);
       massRoot.add(e);
     }
+
+    // D) Gerçek OpenStreetMap (Overpass API) Çevre Yapı Bağlamı — Gerçek Gölge Düşürür
+    const osmContextGroup = new THREE.Group();
+    if (showOsmContext && osmBuildings.length > 0) {
+      const osmMat = new THREE.MeshStandardMaterial({
+        color: 0xcfcfc8,
+        roughness: 0.92,
+        metalness: 0.02,
+        transparent: true,
+        opacity: 0.78,
+      });
+      const osmEdgeMat = new THREE.LineBasicMaterial({
+        color: 0x9c968d,
+        transparent: true,
+        opacity: 0.55,
+      });
+
+      for (const ob of osmBuildings) {
+        if (ob.points.length < 3) continue;
+        const shape = new THREE.Shape();
+        // Shape (x, y) -> Extrude +Z -> rotateX(-PI/2) => (X=x, Y=height, Z=-y). Yani y = -z ver!
+        shape.moveTo(ob.points[0].x, -ob.points[0].z);
+        for (let i = 1; i < ob.points.length; i++) {
+          shape.lineTo(ob.points[i].x, -ob.points[i].z);
+        }
+        shape.closePath();
+
+        const embedDepth = 1.0;
+        const extrudeGeo = new THREE.ExtrudeGeometry(shape, {
+          depth: ob.heightM + embedDepth,
+          bevelEnabled: false,
+        });
+        extrudeGeo.rotateX(-Math.PI / 2);
+
+        const baseTerrY = sampleTerrainDeltaY(ob.cx, ob.cz, terrainCfg);
+        const mesh = new THREE.Mesh(extrudeGeo, osmMat);
+        mesh.position.y = baseTerrY - embedDepth;
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        osmContextGroup.add(mesh);
+
+        const edges = new THREE.LineSegments(new THREE.EdgesGeometry(extrudeGeo, 28), osmEdgeMat);
+        edges.position.y = baseTerrY - embedDepth;
+        osmContextGroup.add(edges);
+      }
+      massRoot.add(osmContextGroup);
+    }
+
+    // E) 3D Güneşlenme Süresi (Sun Hours) Isı Haritası — Hem Kendi Kütleleriniz Hem OSM Komşular Dahil
+    if (showSunHoursHeatmap) {
+      massRoot.updateMatrixWorld(true);
+
+      // Gölge düşüren tüm gerçek 3D kütleleri ve OSM komşularını topla (BoundingBox ön-filtreli)
+      const occluders: Array<{ mesh: THREE.Mesh; box: THREE.Box3 }> = [];
+      const collectMeshes = (root: THREE.Object3D) => {
+        root.traverse((obj) => {
+          if ((obj as THREE.Mesh).isMesh) {
+            const m = obj as THREE.Mesh;
+            if (!m.castShadow) return;
+            const box = new THREE.Box3().setFromObject(m);
+            if (!box.isEmpty()) occluders.push({ mesh: m, box });
+          }
+        });
+      };
+      collectMeshes(orientedBuildingGroup);
+      if (showOsmContext && osmContextGroup.children.length > 0) {
+        collectMeshes(osmContextGroup);
+      }
+
+      // Aktif mevsimin gün boyu yarım saatlik güneş vektörleri
+      const stepH = 0.5;
+      const sunDirs: THREE.Vector3[] = [];
+      for (let h = 5.5; h <= 19.5; h += stepH) {
+        const sp = calculateSolarPosition(city.lat, dayOfYear, h);
+        if (sp.isDaylight && sp.altitudeDeg >= 5) {
+          sunDirs.push(new THREE.Vector3(sp.sunVector.x, sp.sunVector.y, sp.sunVector.z).normalize());
+        }
+      }
+      const maxPossibleHours = Number((sunDirs.length * stepH).toFixed(1));
+
+      const cols = 22;
+      const rows = 18;
+      const wSpan = site.parcelWidthM;
+      const dSpan = site.parcelDepthM;
+      const cellW = wSpan / cols;
+      const cellD = dSpan / rows;
+
+      const positions: number[] = [];
+      const colors: number[] = [];
+      const raycaster = new THREE.Raycaster();
+      raycaster.near = 0.25;
+      raycaster.far = 220;
+      const origin = new THREE.Vector3();
+
+      let sumHours = 0;
+      let maxObserved = 0;
+      let shadedCount = 0;
+      let validCells = 0;
+
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          const x0 = -wSpan / 2 + c * cellW;
+          const z0 = -dSpan / 2 + r * cellD;
+          const gx = x0 + cellW * 0.5;
+          const gz = z0 + cellD * 0.5;
+          const gy = sampleTerrainDeltaY(gx, gz, terrainCfg);
+          origin.set(gx, gy + 0.42, gz);
+
+          let sunH = 0;
+          for (let s = 0; s < sunDirs.length; s++) {
+            const dir = sunDirs[s];
+            raycaster.set(origin, dir);
+            let blocked = false;
+            for (let k = 0; k < occluders.length; k++) {
+              const occ = occluders[k];
+              if (!raycaster.ray.intersectsBox(occ.box)) continue;
+              if (raycaster.intersectObject(occ.mesh, false).length > 0) {
+                blocked = true;
+                break;
+              }
+            }
+            if (!blocked) sunH += stepH;
+          }
+
+          sumHours += sunH;
+          if (sunH > maxObserved) maxObserved = sunH;
+          if (sunH < 4.0) shadedCount += 1;
+          validCells += 1;
+
+          const col = sunHoursToColor(sunH, Math.max(8, maxPossibleHours));
+          const x1 = x0 + cellW;
+          const z1 = z0 + cellD;
+          const y00 = sampleTerrainDeltaY(x0, z0, terrainCfg) + 0.26;
+          const y10 = sampleTerrainDeltaY(x1, z0, terrainCfg) + 0.26;
+          const y11 = sampleTerrainDeltaY(x1, z1, terrainCfg) + 0.26;
+          const y01 = sampleTerrainDeltaY(x0, z1, terrainCfg) + 0.26;
+
+          // 2 üçgen (quad)
+          positions.push(
+            x0, y00, z0, x0, y01, z1, x1, y10, z0,
+            x1, y10, z0, x0, y01, z1, x1, y11, z1
+          );
+          for (let v = 0; v < 6; v++) {
+            colors.push(col.r, col.g, col.b);
+          }
+        }
+      }
+
+      const heatGeo = new THREE.BufferGeometry();
+      heatGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      heatGeo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+      const heatMat = new THREE.MeshBasicMaterial({
+        vertexColors: true,
+        transparent: true,
+        opacity: 0.78,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const heatMesh = new THREE.Mesh(heatGeo, heatMat);
+      massRoot.add(heatMesh);
+
+      setSunHoursSummary({
+        avgHours: validCells > 0 ? Number((sumHours / validCells).toFixed(1)) : 0,
+        maxHours: Number(maxObserved.toFixed(1)),
+        shadedUnder4Pct: validCells > 0 ? Math.round((shadedCount / validCells) * 100) : 0,
+        dayLengthH: maxPossibleHours,
+      });
+    } else {
+      setSunHoursSummary(null);
+    }
   }, [
     blocks,
     neighbors,
+    osmBuildings,
+    showOsmContext,
+    showSunHoursHeatmap,
+    city.lat,
+    dayOfYear,
     site,
     selectedBlockId,
     globalOrientationDeg,
@@ -2067,6 +2289,36 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
             Rüzgar
           </button>
 
+          <button
+            type="button"
+            onClick={() => setShowOsmContext((v) => !v)}
+            className={`px-2.5 py-1.5 font-medium border transition flex items-center gap-1 whitespace-nowrap ${
+              showOsmContext
+                ? 'bg-white text-[#161615] border-stone-400 font-semibold'
+                : 'bg-stone-100 text-stone-500 border-stone-300'
+            }`}
+            title="OpenStreetMap Overpass API gerçek çevre yapılarını ve gölgelerini aç/kapat"
+          >
+            <Building2 className="w-3.5 h-3.5 text-stone-700" />
+            {osmLoading
+              ? 'OSM Yükleniyor...'
+              : `Çevre (${osmBuildings.length})`}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowSunHoursHeatmap((v) => !v)}
+            className={`px-2.5 py-1.5 font-medium border transition flex items-center gap-1 whitespace-nowrap ${
+              showSunHoursHeatmap
+                ? 'bg-[#C85A17] text-white border-[#C85A17] font-semibold'
+                : 'bg-white text-[#161615] border-stone-300 hover:bg-stone-50'
+            }`}
+            title="Aktif mevsim için arsa ve avlu zemininde günlük doğrudan güneşlenme süresi ısı haritası (saat/gün)"
+          >
+            <Flame className="w-3.5 h-3.5" />
+            Güneşlenme (sa)
+          </button>
+
           <div className="flex items-center bg-white border border-stone-300 divide-x divide-stone-200">
             <button
               type="button"
@@ -2211,6 +2463,38 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
               : 'Düzenlemek istediğiniz 3D kütleye dokunun / tıklayın'}
           </span>
         </div>
+
+        {showSunHoursHeatmap && sunHoursSummary && (
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1.5 border-t border-stone-200 text-[11px] text-stone-700">
+            <div className="flex flex-wrap items-center gap-3">
+              <strong className="text-[#C85A17]">
+                3D Güneşlenme Analizi ({season === 'summer' ? 'Yaz · 21 Haz' : season === 'winter' ? 'Kış · 21 Ara' : season === 'spring' ? 'İlkbahar' : 'Sonbahar'}):
+              </strong>
+              <span>
+                Parsel Ort.: <strong className="font-mono">{sunHoursSummary.avgHours} sa/gün</strong>
+              </span>
+              <span>
+                Gölgeli Alan (&lt;4 sa): <strong className="font-mono">%{sunHoursSummary.shadedUnder4Pct}</strong>
+              </span>
+              {showOsmContext && osmBuildings.length > 0 && (
+                <span className="text-stone-500">
+                  ({osmBuildings.length} OSM komşu bina gölgesi dahil)
+                </span>
+              )}
+            </div>
+            <div className="flex items-center gap-1.5 font-mono text-[10px] shrink-0">
+              <span>0 sa</span>
+              <span
+                className="w-28 h-2.5 inline-block border border-stone-300"
+                style={{
+                  background:
+                    'linear-gradient(90deg, #1E3A8A 0%, #0284C7 28%, #26B885 52%, #F5C71A 72%, #F57317 88%, #D92924 100%)',
+                }}
+              />
+              <span>{sunHoursSummary.dayLengthH}+ sa</span>
+            </div>
+          </div>
+        )}
 
         {visualMode === 'zoning' && (
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-stone-700 pt-1 border-t border-stone-200">

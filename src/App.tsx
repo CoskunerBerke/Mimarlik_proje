@@ -65,6 +65,10 @@ import {
   findNearestOneBuildingStations,
   parseOneBuildingEpwOrZipFile,
 } from './engine/epwAndOneBuildingEngine';
+import {
+  fetchOsmSurroundingBuildings,
+  OsmBuildingFootprint,
+} from './engine/osmNeighborsEngine';
 import { ONEBUILDING_TURKIYE_INDEX_URL } from './data/oneBuildingStationsTR';
 import {
   createSampleProjectFile,
@@ -253,6 +257,37 @@ export const App: React.FC = () => {
   const [activeEpwBadge, setActiveEpwBadge] = useState<string | null>(null);
   const [selectedBlockId, setSelectedBlockId] = useState<string | null>(null);
   const [exportTrigger, setExportTrigger] = useState(0);
+  const [osmBuildings, setOsmBuildings] = useState<OsmBuildingFootprint[]>([]);
+  const [osmLoading, setOsmLoading] = useState(false);
+
+  // Seçili parselin çevresindeki (135m yarıçap) gerçek OpenStreetMap binalarını arka planda çek
+  useEffect(() => {
+    if (!bundle) {
+      setOsmBuildings([]);
+      return;
+    }
+    let cancelled = false;
+    setOsmLoading(true);
+    fetchOsmSurroundingBuildings(
+      bundle.cityProfile.lat,
+      bundle.cityProfile.lng,
+      DEFAULT_SITE.parcelWidthM,
+      DEFAULT_SITE.parcelDepthM,
+      115
+    )
+      .then((res) => {
+        if (!cancelled) setOsmBuildings(res.buildings);
+      })
+      .catch(() => {
+        if (!cancelled) setOsmBuildings([]);
+      })
+      .finally(() => {
+        if (!cancelled) setOsmLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [bundle?.cityProfile.lat, bundle?.cityProfile.lng]);
 
   // Tam Geri Al (Ctrl+Z / Undo) ve İleri Al (Ctrl+Y / Redo) Geçmiş Yığını
   const [undoStack, setUndoStack] = useState<BlockHistorySnapshot[]>([]);
@@ -1601,6 +1636,8 @@ ${summerUtci ? `- **Dış Mekan Yaz UTCI (Açık Güneş vs. Gölgeli Avlu):** A
             setSolarHour={setSolarHour}
             exportTrigger={exportTrigger}
             setExportTrigger={setExportTrigger}
+            osmBuildings={osmBuildings}
+            osmLoading={osmLoading}
           />
           </>
         )}
@@ -1704,6 +1741,8 @@ interface ReportSectionsProps {
   setSolarHour: (h: number) => void;
   exportTrigger: number;
   setExportTrigger: React.Dispatch<React.SetStateAction<number>>;
+  osmBuildings: OsmBuildingFootprint[];
+  osmLoading: boolean;
 }
 
 const FACADE_SWATCHES: Array<{ label: string; hex: string; glazing?: MassBlock['glazingStyle'] }> = [
@@ -1773,6 +1812,8 @@ const ReportSections: React.FC<ReportSectionsProps> = ({
   setSolarHour,
   exportTrigger,
   setExportTrigger,
+  osmBuildings,
+  osmLoading,
 }) => {
   const city = bundle.cityProfile;
   const tp = bundle.topography;
@@ -2744,6 +2785,8 @@ const ReportSections: React.FC<ReportSectionsProps> = ({
                   site={DEFAULT_SITE}
                   blocks={currentBlocks}
                   neighbors={EMPTY_NEIGHBORS}
+                  osmBuildings={osmBuildings}
+                  osmLoading={osmLoading}
                   selectedBlockId={activeBlock?.id ?? null}
                   onSelectBlock={(id) => {
                     if (id) setSelectedBlockId(id);
