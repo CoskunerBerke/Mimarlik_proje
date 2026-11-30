@@ -597,7 +597,9 @@ export const GivoniPsychrometricChart: React.FC<GivoniPsychrometricChartProps> =
               <div className="flex items-center justify-between border-b border-stone-200 pb-1.5">
                 <strong className="text-[#181816]">{row.seasonLabel}</strong>
                 <span className="font-mono text-[11px] font-bold text-[#15803D]">
-                  Gölge Δ -{row.shadeCoolingDeltaC}°C
+                  {row.shadeCoolingDeltaC >= 0
+                    ? `Gölge Δ -${row.shadeCoolingDeltaC}°C`
+                    : `Rüzgar Koruma +${Math.abs(row.shadeCoolingDeltaC)}°C`}
                 </span>
               </div>
 

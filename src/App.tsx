@@ -48,6 +48,7 @@ import { Viewport3D } from './components/Viewport3D';
 import { InteractiveBuildingDesigner } from './components/InteractiveBuildingDesigner';
 import { OrientationCompass2D } from './components/OrientationCompass2D';
 import { GivoniPsychrometricChart } from './components/GivoniPsychrometricChart';
+import { JuryBoardPrintModal } from './components/JuryBoardPrintModal';
 import { ParametricMassingStudio } from './components/ParametricMassingStudio';
 import {
   buildParametricMassing,
@@ -96,6 +97,7 @@ import {
   Mountain,
   PenTool,
   Plus,
+  Printer,
   Redo2,
   RotateCcw,
   Search,
@@ -223,11 +225,37 @@ export const App: React.FC = () => {
   const [bundle, setBundle] = useState<VerifiedSiteBundle | null>(null);
   const [isSetupExpanded, setIsSetupExpanded] = useState(true);
   const [activeReportTab, setActiveReportTab] = useState<ReportTabKey>('overview');
+  const [showJuryBoard, setShowJuryBoard] = useState(false);
+  const [snapshot3DDataUrl, setSnapshot3DDataUrl] = useState<string | null>(null);
 
-  const switchReportTab = useCallback((tab: ReportTabKey) => {
-    setActiveReportTab(tab);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+  const captureLive3DSnapshot = useCallback(() => {
+    const canvas = document.getElementById('iklimform-3d-canvas') as HTMLCanvasElement | null;
+    if (!canvas) return;
+    try {
+      const dataUrl = canvas.toDataURL('image/png');
+      if (dataUrl && dataUrl.length > 2000) {
+        setSnapshot3DDataUrl(dataUrl);
+      }
+    } catch {
+      // Canvas henüz çizilmediyse atla
+    }
   }, []);
+
+  const switchReportTab = useCallback(
+    (tab: ReportTabKey) => {
+      if (activeReportTab === 'studio3d' && tab !== 'studio3d') {
+        captureLive3DSnapshot();
+      }
+      setActiveReportTab(tab);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+    [activeReportTab, captureLive3DSnapshot]
+  );
+
+  const handleOpenJuryBoard = useCallback(() => {
+    captureLive3DSnapshot();
+    setShowJuryBoard(true);
+  }, [captureLive3DSnapshot]);
 
   // 3D Simülasyon, Proje Dosyası Yükleme ve Kendi Binanı Tasarlama Durumu
   const [show3DStudio, setShow3DStudio] = useState(true);
@@ -950,14 +978,26 @@ ${summerUtci ? `- **Dış Mekan Yaz UTCI (Açık Güneş vs. Gölgeli Avlu):** A
             </a>
 
             {bundle && (
-              <button
-                onClick={handleDownloadMarkdown}
-                className="px-3 sm:px-3.5 py-2 bg-[#181816] hover:bg-stone-800 text-white text-xs font-semibold transition flex items-center gap-1.5 whitespace-nowrap shrink-0"
-              >
-                <Download className="w-3.5 h-3.5" />
-                <span className="sm:hidden">Rapor</span>
-                <span className="hidden sm:inline">Etüt Raporu İndir (.MD)</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={handleOpenJuryBoard}
+                  className="px-2.5 sm:px-3 py-2 bg-[#C85A17] hover:bg-amber-800 text-white text-xs font-semibold transition flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                  title="A3 / A4 Jüri Sunum Paftası Önizle ve PDF Kaydet"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span className="sm:hidden">PDF</span>
+                  <span className="hidden sm:inline">Jüri Paftası (PDF)</span>
+                </button>
+                <button
+                  onClick={handleDownloadMarkdown}
+                  className="px-2.5 sm:px-3 py-2 bg-[#181816] hover:bg-stone-800 text-white text-xs font-semibold transition flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span className="sm:hidden">.MD</span>
+                  <span className="hidden sm:inline">Etüt Raporu (.MD)</span>
+                </button>
+              </>
             )}
           </div>
         </div>
@@ -1676,6 +1716,28 @@ ${summerUtci ? `- **Dış Mekan Yaz UTCI (Açık Güneş vs. Gölgeli Avlu):** A
             })}
           </div>
         </nav>
+      )}
+      {/* A3 / A4 MİMARİ JÜRİ SUNUM PAFTASI (PDF / YAZDIRMA MODALI) */}
+      {showJuryBoard && bundle && assemblySummary && (
+        <JuryBoardPrintModal
+          bundle={bundle}
+          programTitle={
+            funcKey === 'custom' && customFuncTitle.trim()
+              ? customFuncTitle.trim()
+              : BUILDING_PROGRAMS[funcKey].title
+          }
+          targetAreaM2={targetAreaM2}
+          blocks={blocks}
+          orientationDeg={generatedOrientationDeg}
+          summaryTitle={generatedSummaryTitle}
+          activeEpwBadge={activeEpwBadge}
+          osmBuildingCount={osmBuildings.length}
+          assemblySummary={assemblySummary}
+          evaluatedMaterials={evaluatedMaterials}
+          recommendedMaterialsMap={recommendedMaterialsMap}
+          snapshot3DDataUrl={snapshot3DDataUrl}
+          onClose={() => setShowJuryBoard(false)}
+        />
       )}
     </div>
   );
@@ -4194,10 +4256,11 @@ const ReportSections: React.FC<ReportSectionsProps> = ({
             </a>
           </li>
           <li>
-            6. <strong>Isı Yalıtımı, Konfor ve Malzeme Standartları:</strong> TS 825:2024 (1 Nisan
-            2025, 6 İklim Bölgesi &amp; TS EN ISO 52016-1), Binalarda Enerji Performansı nSEB
-            Yönetmeliği, Givoni-Milne Psikrometrik Diyagramı, Bröde UTCI / ASHRAE 55-2023, NOAA
-            Güneş Denklemleri ve ICE v3 Yapı Malzemeleri LCA Veritabanı.
+            6. <strong>Isı Yalıtımı, Konfor ve Kentsel Bağlam Standartları:</strong> TS 825:2024 (1
+            Nisan 2025, 6 İklim Bölgesi &amp; TS EN ISO 52016-1), Binalarda Enerji Performansı nSEB
+            Yönetmeliği, Avrupa Komisyonu JRC PVGIS v5.3 (Yedek TMY), OpenStreetMap API v0.6 (3D
+            Çevre Yapı Bağlamı), Givoni-Milne Psikrometrik Diyagramı, Bröde UTCI / ASHRAE 55-2023,
+            NOAA Güneş Denklemleri ve ICE v3 Yapı Malzemeleri LCA Veritabanı.
           </li>
         </ul>
       </section>

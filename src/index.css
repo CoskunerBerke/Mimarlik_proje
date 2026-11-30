@@ -103,7 +103,38 @@ input[type='range']::-moz-range-thumb {
 }
 
 @media print {
+  @page {
+    size: landscape;
+    margin: 7mm;
+  }
+
+  * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
   .no-print {
     display: none !important;
+  }
+
+  body.printing-jury-board > #root > div > *:not(.jury-print-root) {
+    display: none !important;
+  }
+
+  body.printing-jury-board .jury-print-root {
+    position: static !important;
+    inset: auto !important;
+    background: #ffffff !important;
+    padding: 0 !important;
+    overflow: visible !important;
+  }
+
+  body.printing-jury-board #jury-board-sheet {
+    border: none !important;
+    box-shadow: none !important;
+    max-width: 100% !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
   }
 }
