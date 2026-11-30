@@ -443,8 +443,8 @@ export async function parseOneBuildingEpwOrZipFile(file: File): Promise<ParsedEp
     koppenDesc = 'Ilıman Karasal İç Bölge İklimi';
   }
 
-  const ts825Zone: 1 | 2 | 3 | 4 | 5 =
-    hdd < 1450 ? 1 : hdd < 2250 ? 2 : hdd < 3150 ? 3 : hdd < 4000 ? 4 : 5;
+  const ts825Zone: 1 | 2 | 3 | 4 | 5 | 6 =
+    hdd < 1050 ? 1 : hdd < 1650 ? 2 : hdd < 2250 ? 3 : hdd < 2950 ? 4 : hdd < 3750 ? 5 : 6;
 
   const snowLoadKn =
     elevationM > 1400 || seasons.winter.avgTempC < -3

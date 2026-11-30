@@ -39,12 +39,15 @@ import {
   evaluateMaterialsForProject,
   getRecommendedMaterialSelection,
   MATERIAL_CATEGORY_LABELS,
+  TS825_2024_LIMITS,
+  Ts825Zone2024,
 } from './engine/materialEngine';
 import { SiteMapPicker } from './components/SiteMapPicker';
 import { TerrainSoil3DBlock } from './components/TerrainSoil3DBlock';
 import { Viewport3D } from './components/Viewport3D';
 import { InteractiveBuildingDesigner } from './components/InteractiveBuildingDesigner';
 import { OrientationCompass2D } from './components/OrientationCompass2D';
+import { GivoniPsychrometricChart } from './components/GivoniPsychrometricChart';
 import { ParametricMassingStudio } from './components/ParametricMassingStudio';
 import {
   buildParametricMassing,
@@ -56,6 +59,7 @@ import { generateAiArchitecturalMassing } from './engine/aiMassingService';
 import {
   computeHygroThermalAndOrientation,
   computeLiveMassingMetrics,
+  computeSeasonalUtciAndAshrae55,
 } from './engine/hygroThermalEngine';
 import {
   findNearestOneBuildingStations,
@@ -102,6 +106,15 @@ import {
 } from 'lucide-react';
 
 export type StudioDesignMode = 'auto' | 'upload' | 'custom_build';
+export type ReportTabKey = 'overview' | 'studio3d' | 'climate' | 'soil' | 'ts825';
+
+const REPORT_TABS: Array<{ key: ReportTabKey; code: string; label: string; shortLabel: string }> = [
+  { key: 'overview', code: '01', label: 'Özet & Oryantasyon', shortLabel: 'Özet' },
+  { key: 'studio3d', code: '02', label: '3D Kütle Stüdyosu', shortLabel: '3D Kütle' },
+  { key: 'climate', code: '03', label: 'İklim, Nem & Givoni', shortLabel: 'İklim' },
+  { key: 'soil', code: '04', label: 'Zemin & Yapısal Kütle', shortLabel: 'Zemin' },
+  { key: 'ts825', code: '05', label: 'TS 825:2024 & Malzeme', shortLabel: 'TS 825' },
+];
 
 const DEFAULT_SITE: SiteParameters = {
   parcelWidthM: 68,
@@ -200,10 +213,17 @@ export const App: React.FC = () => {
   const [targetAreaM2, setTargetAreaM2] = useState<number>(3800);
   const [userBuildingPrompt, setUserBuildingPrompt] = useState<string>('');
 
-  // Canlı Analiz Durumu
+  // Canlı Analiz Durumu ve 5 Sekmeli Temiz Stüdyo Çalışma Alanı
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [bundle, setBundle] = useState<VerifiedSiteBundle | null>(null);
+  const [isSetupExpanded, setIsSetupExpanded] = useState(true);
+  const [activeReportTab, setActiveReportTab] = useState<ReportTabKey>('overview');
+
+  const switchReportTab = useCallback((tab: ReportTabKey) => {
+    setActiveReportTab(tab);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
 
   // 3D Simülasyon, Proje Dosyası Yükleme ve Kendi Binanı Tasarlama Durumu
   const [show3DStudio, setShow3DStudio] = useState(true);
@@ -549,6 +569,7 @@ export const App: React.FC = () => {
       setActiveEpwBadge(
         `${parsed.stationName}${parsed.wmoCode ? ` (WMO #${parsed.wmoCode})` : ''} · ${parsed.hoursCount.toLocaleString('tr-TR')} Saatlik TMYx/EPW`
       );
+      setIsSetupExpanded(false);
     } catch (err) {
       setErrorMsg(
         err instanceof Error ? err.message : 'EPW / OneBuilding ZIP dosyası okunamadı.'
@@ -715,6 +736,7 @@ export const App: React.FC = () => {
 
       setBundle(verified);
       setActiveEpwBadge(null);
+      setIsSetupExpanded(false);
 
       const recs = generateTypologyRecommendations(
         verified.cityProfile,
@@ -793,37 +815,45 @@ export const App: React.FC = () => {
     const tp = bundle.topography;
     const ce = bundle.climateEvidence;
     const hygro = computeHygroThermalAndOrientation(city, ce.annualWindRose);
+    const utciAll = computeSeasonalUtciAndAshrae55(city);
+    const summerUtci = utciAll.find((u) => u.season === 'summer');
+    const tsSpec = TS825_2024_LIMITS[city.ts825Zone] ?? TS825_2024_LIMITS[3];
     const liveM = computeLiveMassingMetrics(blocks);
     const nearestOb = findNearestOneBuildingStations(city.lat, city.lng, 1)[0];
 
     const minTotalTon = Math.round((sm.recommendedUnitMassKgM2.min * targetAreaM2) / 1000);
     const maxTotalTon = Math.round((sm.recommendedUnitMassKgM2.max * targetAreaM2) / 1000);
 
-    const md = `# İKLİMFORM — İklimsel Konfor, Nem-Kütle ve Yalın Kütle Oryantasyonu Etüt Raporu
+    const md = `# İKLİMFORM — İklimsel Konfor, Nem-Kütle, TS 825:2024 ve Yalın Kütle Oryantasyonu Etüt Raporu
 
 ## Konum ve Program Ölçeği
 - **İncelenen Parsel Konumu:** ${bundle.displayAddress}
 - **Tam Koordinatlar:** ${city.lat.toFixed(6)}°K, ${city.lng.toFixed(6)}°D (Rakım: ${tp.elevationM} m)
 - **Fonksiyon Grubu & Program Alanı:** ${BUILDING_PROGRAMS[funcKey].title} — ${targetAreaM2.toLocaleString('tr-TR')} m²
 ${nearestOb ? `- **En Yakın Resmi Climate.OneBuilding.Org İstasyonu:** ${nearestOb.station.name} (WMO #${nearestOb.station.wmo}, ${nearestOb.distanceKm} km, ASHRAE 2025: ${nearestOb.station.ashraeZone}) — ${nearestOb.station.zipUrl}\n` : ''}${userBuildingPrompt.trim() ? `- **Kullanıcı Kütle/Oryantasyon Komutu:** ${userBuildingPrompt.trim()}\n` : ''}
-## 1. İklim, Rüzgar Gülü ve Psikrometrik Nem Analizi (${ce.periodLabel})
-- **İklim Sınıfı:** ${city.koppenDesc} (Köppen: ${city.koppen}, TS 825 Bölge ${city.ts825Zone})
+## 1. İklim, Rüzgar Gülü, Givoni Psikrometrik Nem & Dış Mekan UTCI (${ce.periodLabel})
+- **İklim Sınıfı:** ${city.koppenDesc} (Köppen: ${city.koppen}, **TS 825:2024 ${tsSpec.label}**)
 - **Yıllık Hakim Rüzgar Yönleri:** ${ce.annualWindRose
       .slice(0, 3)
       .map((w) => `${w.name} (%${w.frequencyPct})`)
       .join(', ')}
 - **Yaz Bağıl Nemi & Çiğ Noktası:** %${hygro.summerRhPct} RH · Çiğ Noktası ${hygro.summerDewPointC}°C · Mutlak Nem ${hygro.summerHumidityRatioGKg} g/kg · Gece-Gündüz ΔT ${hygro.summerDiurnalRangeC}°C
 - **Kış Bağıl Nemi & Yoğuşma Riski:** %${hygro.winterRhPct} RH · Çiğ Noktası ${hygro.winterDewPointC}°C · Yoğuşma Riski: **${hygro.condensationRiskLabel}**
-- **Nem × Termal Kütle Stratejisi (Givoni):** ${hygro.thermalMassStrategyTitle} (Önerilen Faz Gecikmesi: ${hygro.recommendedTimeLagHours.min}–${hygro.recommendedTimeLagHours.max} saat)
+${summerUtci ? `- **Dış Mekan Yaz UTCI (Açık Güneş vs. Gölgeli Avlu):** Açık Alan **${summerUtci.sunExposedUtciC}°C** (${summerUtci.sunStressLabel}) → Gölgeli Avlu **${summerUtci.shadedUtciC}°C** (**-${summerUtci.shadeCoolingDeltaC}°C** gölgeleme kazancı) · ASHRAE 55 İç Konfor: ${summerUtci.ashrae55MinC}–${summerUtci.ashrae55MaxC}°C\n` : ''}- **Nem × Termal Kütle Stratejisi (Givoni):** ${hygro.thermalMassStrategyTitle} (Önerilen Faz Gecikmesi: ${hygro.recommendedTimeLagHours.min}–${hygro.recommendedTimeLagHours.max} saat)
 - **Kütle Geçirgenliği / Kompaktlığı:** ${hygro.recommendedPorosityLabel}
 
-## 2. Yalın Kütle Oryantasyonu ve Geometrik Başlangıç Kararları
+## 2. TS 825:2024 (6 Bölgeli Standart) & nSEB Kabuk Sınırları
+- **Bölge:** ${tsSpec.label} (${tsSpec.hddRangeLabel})
+- **Sınır Değerler:** Duvar $U_D \\le ${tsSpec.uWallMax}$, Çatı $U_T \\le ${tsSpec.uRoofMax}$, Taban $U_t \\le ${tsSpec.uFloorMax}$, Pencere $U_p \\le ${tsSpec.uWindowMax}$ W/m²K · Cam Güneş Faktörü: ${tsSpec.solarFactorGLabel}
+- **nSEB (Neredeyse Sıfır Enerjili Bina — 01.01.2025):** ${targetAreaM2 >= 2000 ? 'ZORUNLU (≥ 2.000 m² — Min. Enerji Sınıfı B ve ≥ %10 Yenilenebilir Enerji)' : 'İsteğe Bağlı (< 2.000 m²)'}
+
+## 3. Yalın Kütle Oryantasyonu ve Geometrik Başlangıç Kararları
 - **Önerilen Uzun Eksen Doğrultusu:** ${hygro.orientation.longAxisBearingLabel}
 - **Önerilen Ana Cephe Yönelimi:** ${hygro.orientation.humanSummary}
 - **Önerilen Kütle En/Boy Oranı:** ${hygro.orientation.recommendedAspectRatioLabel} (${hygro.orientation.targetSvRatioLabel})
 - **Aktif Soyut Kütle Özeti:** ${generatedSummaryTitle} (${blocks.length} kütle, Taban: ${liveM.footprintM2} m², S/V: ${liveM.svRatio}, Aktif Cephe: ${(((180 - Math.round(generatedOrientationDeg)) % 360) + 360) % 360}°)
 
-## 3. Topoğrafya, Zemin Yapısı ve Yapısal Kütle Sınırı
+## 4. Topoğrafya, Zemin Yapısı ve Yapısal Kütle Sınırı
 - **Arazi Eğimi ve Bakısı:** %${tp.slopePct} (${tp.slopeDeg}°) — ${tp.aspectLabel}
 - **Jeolojik Birim & Zemin:** ${sm.geologicAgeTr} — ${sm.soilTypeTitle} (TBDY 2018 Ön Sınıf: ${sm.estimatedTbdyClass})
 - **Önerilen Birim Yapısal Kütle:** ${sm.recommendedUnitMassKgM2.min}–${sm.recommendedUnitMassKgM2.max} kg/m² (${targetAreaM2} m² için toplam **${minTotalTon}–${maxTotalTon} ton**)
@@ -831,9 +861,10 @@ ${nearestOb ? `- **En Yakın Resmi Climate.OneBuilding.Org İstasyonu:** ${neare
 
 ## Doğrulanabilir Veri Kaynakları
 1. Climate.OneBuilding.Org WMO Region 6 TUR_Turkiye TMYx Arşivi: ${ONEBUILDING_TURKIYE_INDEX_URL}
-2. ${ce.sourceName}
-3. ${tp.sourceName}
-4. ${sm.sources.join(' | ')}
+2. TS 825:2024 (1 Nisan 2025) Binalarda Isı Yalıtım Kuralları & Binalarda Enerji Performansı (nSEB) Yönetmeliği
+3. ${ce.sourceName}
+4. ${tp.sourceName}
+5. ${sm.sources.join(' | ')}
 `;
 
     const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
@@ -898,13 +929,66 @@ ${nearestOb ? `- **En Yakın Resmi Climate.OneBuilding.Org İstasyonu:** ${neare
       </header>
 
       <main
-        className={`max-w-5xl mx-auto px-4 sm:px-6 py-5 sm:py-8 space-y-6 sm:space-y-8 ${
+        className={`max-w-5xl mx-auto px-4 sm:px-6 py-5 sm:py-6 space-y-5 ${
           bundle ? 'pb-24 md:pb-12' : ''
         }`}
       >
         {/* =================================================================== */}
-        {/* 1. AKADEMİK ÇERÇEVE VE MİMARİ YAKLAŞIM                               */}
+        {/* AKTİF PARSEL & PROGRAM ÖZET ŞERİDİ (Analiz sonrası tek satır temizlik) */}
         {/* =================================================================== */}
+        {bundle && (
+          <div className="bg-white border-2 border-[#181816] px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="min-w-0 space-y-0.5">
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] font-mono text-stone-500">
+                <span className="font-bold text-[#15803D]">● AKTİF PARSEL</span>
+                <span>
+                  {bundle.cityProfile.lat.toFixed(5)}°K, {bundle.cityProfile.lng.toFixed(5)}°D
+                </span>
+                <span>Rakım {bundle.topography.elevationM} m</span>
+                <span className="font-bold text-[#181816]">
+                  TS 825:2024 · Bölge {bundle.cityProfile.ts825Zone}/6
+                </span>
+                {targetAreaM2 >= 2000 && (
+                  <span className="font-bold text-[#C85A17]">nSEB Zorunlu (≥2.000 m²)</span>
+                )}
+              </div>
+              <div className="text-sm sm:text-base font-bold text-[#181816] truncate">
+                {bundle.shortTitle}{' '}
+                <span className="font-normal text-stone-500 text-xs sm:text-sm">
+                  —{' '}
+                  {funcKey === 'custom' && customFuncTitle.trim()
+                    ? customFuncTitle.trim()
+                    : BUILDING_PROGRAMS[funcKey].title}{' '}
+                  ({targetAreaM2.toLocaleString('tr-TR')} m²)
+                </span>
+              </div>
+              {activeEpwBadge && (
+                <div className="text-[11px] font-semibold text-[#166534]">
+                  ✓ Resmi EPW Yüklü: {activeEpwBadge}
+                </div>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setIsSetupExpanded((v) => !v)}
+              className="px-3 py-2 border border-stone-300 bg-[#FAF9F6] hover:bg-stone-100 text-xs font-bold text-[#181816] inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
+            >
+              <MapPin className="w-3.5 h-3.5 text-[#C85A17]" />
+              {isSetupExpanded ? 'Giriş Panelini Gizle' : 'Parseli / Programı Değiştir'}
+              {isSetupExpanded ? (
+                <ChevronUp className="w-3.5 h-3.5" />
+              ) : (
+                <ChevronDown className="w-3.5 h-3.5" />
+              )}
+            </button>
+          </div>
+        )}
+
+        {/* =================================================================== */}
+        {/* 1. AKADEMİK ÇERÇEVE VE MİMARİ YAKLAŞIM (Yalnızca ilk açılışta açık)  */}
+        {/* =================================================================== */}
+        {!bundle && (
         <section className="bg-white border border-stone-200 p-5 sm:p-8 space-y-5">
           <div className="space-y-2">
             <div className="font-mono text-[11px] font-bold uppercase tracking-wider text-stone-500">
@@ -957,10 +1041,12 @@ ${nearestOb ? `- **En Yakın Resmi Climate.OneBuilding.Org İstasyonu:** ${neare
             </div>
           </div>
         </section>
+        )}
 
         {/* =================================================================== */}
         {/* 2. HASSAS KONUM VE BİNA TASARIM GİRİŞ KUTUSU                         */}
         {/* =================================================================== */}
+        {(!bundle || isSetupExpanded) && (
         <section
           id="bolum-konum"
           className="scroll-mt-16 bg-white border border-stone-200 p-4 sm:p-8 space-y-5"
@@ -1398,13 +1484,52 @@ ${nearestOb ? `- **En Yakın Resmi Climate.OneBuilding.Org İstasyonu:** ${neare
             )}
           </button>
         </section>
+        )}
 
         {/* =================================================================== */}
-        {/* ANALİZ SONUÇLARI                                                    */}
+        {/* 5 SEKMELİ STÜDYO ÇALIŞMA ALANI GEZİNTİ ÇUBUĞU (CBE Clima / Forma)   */}
         {/* =================================================================== */}
         {bundle && recommendations.length > 0 && assemblySummary && (
-          <ReportSections
-            bundle={bundle}
+          <>
+            <div
+              role="tablist"
+              aria-label="Analiz çalışma alanı sekmeleri"
+              className="sticky top-[57px] sm:top-[61px] z-30 bg-[#F6F5F2]/95 backdrop-blur py-1 -mx-4 px-4 sm:mx-0 sm:px-0"
+            >
+              <div className="flex items-stretch overflow-x-auto bg-white border border-stone-300 divide-x divide-stone-200">
+                {REPORT_TABS.map((tab) => {
+                  const isActive = activeReportTab === tab.key;
+                  return (
+                    <button
+                      key={tab.key}
+                      role="tab"
+                      type="button"
+                      aria-selected={isActive}
+                      onClick={() => switchReportTab(tab.key)}
+                      className={`flex-1 min-w-[132px] px-3 py-2.5 text-left transition whitespace-nowrap ${
+                        isActive
+                          ? 'bg-[#181816] text-white'
+                          : 'bg-white text-stone-700 hover:bg-[#FAF9F6]'
+                      }`}
+                    >
+                      <span
+                        className={`font-mono text-[10px] font-bold block ${
+                          isActive ? 'text-[#F59E0B]' : 'text-stone-400'
+                        }`}
+                      >
+                        {tab.code}
+                      </span>
+                      <span className="text-xs font-bold block mt-0.5">{tab.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <ReportSections
+              activeReportTab={activeReportTab}
+              onChangeReportTab={switchReportTab}
+              bundle={bundle}
             funcKey={funcKey}
             customFuncTitle={customFuncTitle}
             targetAreaM2={targetAreaM2}
@@ -1477,52 +1602,41 @@ ${nearestOb ? `- **En Yakın Resmi Climate.OneBuilding.Org İstasyonu:** ${neare
             exportTrigger={exportTrigger}
             setExportTrigger={setExportTrigger}
           />
+          </>
         )}
       </main>
 
-      {/* MOBİL HIZLI ERİŞİM ALT ÇUBUĞU (Telefonlar için Tek Parmak Bölüm Geçişi) */}
+      {/* MOBİL HIZLI ERİŞİM ALT ÇUBUĞU (Telefonlar için 5 Sekme Tek Parmak Geçişi) */}
       {bundle && (
         <nav
           aria-label="Mobil hızlı bölüm menüsü"
           className="fixed bottom-0 inset-x-0 z-40 md:hidden bg-white/95 backdrop-blur border-t border-stone-300 safe-bottom-pad"
         >
           <div className="grid grid-cols-5 divide-x divide-stone-200 text-[11px] font-bold text-[#181816]">
-            <a
-              href="#bolum-konum"
-              className="py-2.5 flex flex-col items-center justify-center gap-0.5 active:bg-stone-100"
-            >
-              <MapPin className="w-3.5 h-3.5 text-[#C85A17]" />
-              <span>Konum</span>
-            </a>
-            <a
-              href="#bolum-3d"
-              className="py-2.5 flex flex-col items-center justify-center gap-0.5 active:bg-stone-100"
-            >
-              <Box className="w-3.5 h-3.5 text-[#C85A17]" />
-              <span>3D Bina</span>
-            </a>
-            <a
-              href="#bolum-iklim"
-              className="py-2.5 flex flex-col items-center justify-center gap-0.5 active:bg-stone-100"
-            >
-              <Wind className="w-3.5 h-3.5 text-sky-700" />
-              <span>İklim</span>
-            </a>
-            <a
-              href="#bolum-zemin"
-              className="py-2.5 flex flex-col items-center justify-center gap-0.5 active:bg-stone-100"
-            >
-              <Mountain className="w-3.5 h-3.5 text-[#15803D]" />
-              <span>Zemin</span>
-            </a>
-            <button
-              type="button"
-              onClick={handleDownloadMarkdown}
-              className="py-2.5 flex flex-col items-center justify-center gap-0.5 bg-[#181816] text-white active:bg-stone-800"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>İndir</span>
-            </button>
+            {(
+              [
+                { key: 'overview', label: 'Özet', Icon: Compass },
+                { key: 'studio3d', label: '3D Kütle', Icon: Box },
+                { key: 'climate', label: 'İklim', Icon: Wind },
+                { key: 'soil', label: 'Zemin', Icon: Mountain },
+                { key: 'ts825', label: 'TS 825', Icon: ShieldCheck },
+              ] as const
+            ).map(({ key, label, Icon }) => {
+              const isAct = activeReportTab === key;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => switchReportTab(key)}
+                  className={`py-2.5 flex flex-col items-center justify-center gap-0.5 transition ${
+                    isAct ? 'bg-[#181816] text-white' : 'bg-white text-[#181816] active:bg-stone-100'
+                  }`}
+                >
+                  <Icon className={`w-3.5 h-3.5 ${isAct ? 'text-[#F59E0B]' : 'text-[#C85A17]'}`} />
+                  <span>{label}</span>
+                </button>
+              );
+            })}
           </div>
         </nav>
       )}
@@ -1534,6 +1648,8 @@ ${nearestOb ? `- **En Yakın Resmi Climate.OneBuilding.Org İstasyonu:** ${neare
  * ALT BİLEŞEN: DOĞRULANMIŞ MİMARİ ANALİZ RAPORU VE GERÇEKÇİ 3D STÜDYO
  * ========================================================================== */
 interface ReportSectionsProps {
+  activeReportTab: ReportTabKey;
+  onChangeReportTab: (tab: ReportTabKey) => void;
   bundle: VerifiedSiteBundle;
   funcKey: BuildingFunctionKey;
   customFuncTitle: string;
@@ -1601,6 +1717,8 @@ const FACADE_SWATCHES: Array<{ label: string; hex: string; glazing?: MassBlock['
 ];
 
 const ReportSections: React.FC<ReportSectionsProps> = ({
+  activeReportTab,
+  onChangeReportTab,
   bundle,
   funcKey,
   customFuncTitle,
@@ -1737,6 +1855,8 @@ const ReportSections: React.FC<ReportSectionsProps> = ({
     () => computeHygroThermalAndOrientation(city, ce.annualWindRose),
     [city, ce.annualWindRose]
   );
+  const utciSeasonal = useMemo(() => computeSeasonalUtciAndAshrae55(city), [city]);
+  const summerUtci = utciSeasonal.find((u) => u.season === 'summer');
   const liveMetrics = useMemo(() => computeLiveMassingMetrics(currentBlocks), [currentBlocks]);
   const nearestObStations = useMemo(
     () => findNearestOneBuildingStations(city.lat, city.lng, 3),
@@ -1749,156 +1869,259 @@ const ReportSections: React.FC<ReportSectionsProps> = ({
   };
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       {/* ===================================================================== */}
-      {/* YÖNETİCİ ÖZETİ + DOĞRULANMIŞ UYDU PARSEL HARİTASI                      */}
+      {/* SEKME 01: YÖNETİCİ ÖZETİ, 2D ORYANTASYON PUSULASI & UYDU HARİTASI     */}
       {/* ===================================================================== */}
-      <section className="bg-white border-2 border-[#181816] p-4 sm:p-8 space-y-5">
-        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 border-b border-stone-200 pb-4">
-          <div>
-            <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#15803D]">
-              <ShieldCheck className="w-4 h-4" /> Doğrulanmış Parsel, İklim, Nem-Kütle ve Oryantasyon Özeti
+      {activeReportTab === 'overview' && (
+        <>
+          <section className="bg-white border border-stone-200 p-4 sm:p-7 space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 border-b border-stone-200 pb-4">
+              <div>
+                <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#15803D]">
+                  <ShieldCheck className="w-4 h-4" /> Doğrulanmış Parsel, İklim, Nem-Kütle ve Oryantasyon Özeti
+                </div>
+                <h2 className="text-xl font-bold text-[#181816] mt-1">{bundle.shortTitle}</h2>
+                <p className="text-xs text-stone-500 mt-0.5">{bundle.displayAddress}</p>
+              </div>
+              <div className="font-mono text-xs bg-[#F8F8F6] border border-stone-200 px-3 py-2 shrink-0">
+                <div>Enlem: {city.lat.toFixed(5)}°K</div>
+                <div>Boylam: {city.lng.toFixed(5)}°D</div>
+                <div>Rakım: {tp.elevationM} m · Basınç: {hygro.barometricPressureHpa} hPa</div>
+              </div>
             </div>
-            <h2 className="text-xl font-bold text-[#181816] mt-1">{bundle.shortTitle}</h2>
-            <p className="text-xs text-stone-500 mt-0.5">{bundle.displayAddress}</p>
-          </div>
-          <div className="font-mono text-xs bg-[#F8F8F6] border border-stone-200 px-3 py-2 shrink-0">
-            <div>Enlem: {city.lat.toFixed(5)}°K</div>
-            <div>Boylam: {city.lng.toFixed(5)}°D</div>
-            <div>Rakım: {tp.elevationM} m · Basınç: {hygro.barometricPressureHpa} hPa</div>
-          </div>
-        </div>
 
-        {/* Erken Evre Mimari Başlangıç Özeti (Tasarımı Dikte Etmeyen Kütlesel İlkeler) */}
-        <div className="bg-[#FAF9F5] border border-stone-200 p-4 sm:p-5 space-y-2.5 text-sm leading-relaxed text-stone-800">
-          <div className="font-bold text-[#181816]">
-            Erken Tasarım Evresi İçin Veriye Dayalı Kütlesel Başlangıç Kararları
-          </div>
-          <p>
-            <strong>01 · Kütle Oryantasyonu ve Eksen Doğrultusu:</strong> Güneş yörüngesi, öğleden
-            sonra batı aşırı ısınması ve hakim rüzgar (
-            <strong>
-              {ce.annualWindRose[0]?.name} %{ce.annualWindRose[0]?.frequencyPct}
-            </strong>
-            ) birlikte değerlendirildiğinde kütle uzun ekseni{' '}
-            <strong>{hygro.orientation.longAxisBearingLabel}</strong> doğrultusuna oturtulmalı; ana
-            cephe <strong>{hygro.orientation.humanSummary}</strong> yönüne bakmalıdır.
-          </p>
-          <p>
-            <strong>02 · Psikrometrik Nem ve Termal Kütle / Geçirgenlik:</strong> Yaz bağıl nemi{' '}
-            <strong>%{hygro.summerRhPct}</strong> (Çiğ noktası{' '}
-            <strong>{hygro.summerDewPointC}°C</strong>, Gece-gündüz ΔT{' '}
-            <strong>{hygro.summerDiurnalRangeC}°C</strong>) ve kış bağıl nemi{' '}
-            <strong>%{hygro.winterRhPct}</strong> düzeyindedir. Bu higrotermal rejimde{' '}
-            <strong>{hygro.thermalMassStrategyTitle}</strong> ve{' '}
-            <strong>{hygro.recommendedPorosityLabel}</strong> başlangıç stratejisi önerilir.
-          </p>
-          <p>
-            <strong>03 · Topografya ve Yapısal Kütle Sınırı (kg/m²):</strong> Parsel{' '}
-            <strong>{tp.flatnessVerdict}</strong> karakterinde ve{' '}
-            <strong>
-              {sm.soilTypeTitle} (TBDY 2018 {effectiveSoilClass})
-            </strong>{' '}
-            zemindedir. Sismik atalet kuvvetlerini sınırlamak için birim yapısal kütle{' '}
-            <strong>
-              {effectiveMassCalc.recommendedUnitMassKgM2.min}–
-              {effectiveMassCalc.recommendedUnitMassKgM2.max} kg/m²
-            </strong>{' '}
-            ({targetAreaM2.toLocaleString('tr-TR')} m² ölçekte toplam{' '}
-            <strong>
-              {minBuildingTons.toLocaleString('tr-TR')}–{maxBuildingTons.toLocaleString('tr-TR')} ton
-            </strong>
-            ) aralığında tutulmalıdır.
-          </p>
-          {nearestObStations[0] && (
-            <p className="text-xs text-stone-600 pt-1.5 border-t border-stone-200">
-              <strong>04 · Resmi Meteoroloji Referansı (Climate.OneBuilding.Org):</strong> Parsele en
-              yakın uluslararası TMYx istasyonu{' '}
-              <strong>
-                {nearestObStations[0].station.name} (WMO #{nearestObStations[0].station.wmo},{' '}
-                {nearestObStations[0].distanceKm} km, ASHRAE {nearestObStations[0].station.ashraeZone})
-              </strong>{' '}
-              —{' '}
-              <a
-                href={nearestObStations[0].station.zipUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="text-[#C85A17] font-semibold underline"
-              >
-                TMYx.2009-2023.zip İndir
-              </a>
-              .
-            </p>
-          )}
-        </div>
-
-        {/* Doğrulanmış Uydu Haritası */}
-        <div className="space-y-2">
-          <SiteMapPicker
-            lat={adjustedPin ? adjustedPin.lat : city.lat}
-            lng={adjustedPin ? adjustedPin.lng : city.lng}
-            interactivePick={true}
-            defaultLayer="satellite"
-            heightClass="h-64"
-            onPickCoordinate={(lat, lng) => setAdjustedPin({ lat, lng })}
-          />
-          {adjustedPin && (
-            <div className="bg-amber-50 border border-amber-300 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span className="text-amber-950 font-medium">
-                Haritada yeni bir tam arsa noktası seçtiniz (
-                <strong className="font-mono">
-                  {adjustedPin.lat.toFixed(5)}°K, {adjustedPin.lng.toFixed(5)}°D
+            {/* 4 Net Özet Gösterge Şeridi */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
+              <div className="bg-[#FAF9F6] border border-stone-200 p-3">
+                <span className="text-[10px] font-mono uppercase text-stone-500 block">
+                  01 · Önerilen Ana Cephe
+                </span>
+                <strong className="font-mono text-sm text-[#181816] block mt-0.5">
+                  {hygro.orientation.mainFacadeAzimuthDeg}° Azimut
                 </strong>
-                ).
-              </span>
+                <span className="text-[11px] text-stone-600 block mt-0.5">
+                  {hygro.orientation.humanSummary}
+                </span>
+              </div>
+              <div className="bg-[#FAF9F6] border border-stone-200 p-3">
+                <span className="text-[10px] font-mono uppercase text-stone-500 block">
+                  02 · Yaz UTCI Gölge Kazancı
+                </span>
+                <strong className="font-mono text-sm text-[#15803D] block mt-0.5">
+                  {summerUtci ? `-${summerUtci.shadeCoolingDeltaC}°C UTCI` : `Yaz RH %${hygro.summerRhPct}`}
+                </strong>
+                <span className="text-[11px] text-stone-600 block mt-0.5">
+                  {summerUtci
+                    ? `Güneş ${summerUtci.sunExposedUtciC}°C → Avlu ${summerUtci.shadedUtciC}°C`
+                    : `Çiğ Noktası ${hygro.summerDewPointC}°C`}
+                </span>
+              </div>
+              <div className="bg-[#FAF9F6] border border-stone-200 p-3">
+                <span className="text-[10px] font-mono uppercase text-stone-500 block">
+                  03 · TS 825:2024 & nSEB
+                </span>
+                <strong className="font-mono text-sm text-[#181816] block mt-0.5">
+                  Bölge {city.ts825Zone}/6 · U_D ≤ {assemblySummary.ts825Spec.uWallMax}
+                </strong>
+                <span className="text-[11px] text-stone-600 block mt-0.5">
+                  {assemblySummary.nsebMandatory
+                    ? 'nSEB Zorunlu (Min. B + ≥%10 Yenilenebilir)'
+                    : `Çatı U_T ≤ ${assemblySummary.ts825Spec.uRoofMax} W/m²K`}
+                </span>
+              </div>
+              <div className="bg-[#FAF9F6] border border-stone-200 p-3">
+                <span className="text-[10px] font-mono uppercase text-stone-500 block">
+                  04 · Yapısal Kütle Sınırı
+                </span>
+                <strong className="font-mono text-sm text-[#C85A17] block mt-0.5">
+                  {effectiveMassCalc.recommendedUnitMassKgM2.min}–{effectiveMassCalc.recommendedUnitMassKgM2.max} kg/m²
+                </strong>
+                <span className="text-[11px] text-stone-600 block mt-0.5">
+                  TBDY 2018 {effectiveSoilClass} · Eğim %{effectiveSlopePct}
+                </span>
+              </div>
+            </div>
+
+            {/* Erken Evre Mimari Başlangıç Özeti (Tasarımı Dikte Etmeyen Kütlesel İlkeler) */}
+            <div className="bg-[#FAF9F5] border border-stone-200 p-4 sm:p-5 space-y-2.5 text-sm leading-relaxed text-stone-800">
+              <div className="font-bold text-[#181816]">
+                Erken Tasarım Evresi İçin Veriye Dayalı Kütlesel Başlangıç Kararları
+              </div>
+              <p>
+                <strong>01 · Kütle Oryantasyonu ve Eksen Doğrultusu:</strong> Güneş yörüngesi, öğleden
+                sonra batı aşırı ısınması ve hakim rüzgar (
+                <strong>
+                  {ce.annualWindRose[0]?.name} %{ce.annualWindRose[0]?.frequencyPct}
+                </strong>
+                ) birlikte değerlendirildiğinde kütle uzun ekseni{' '}
+                <strong>{hygro.orientation.longAxisBearingLabel}</strong> doğrultusuna oturtulmalı; ana
+                cephe <strong>{hygro.orientation.humanSummary}</strong> yönüne bakmalıdır.
+              </p>
+              <p>
+                <strong>02 · Psikrometrik Nem ve Termal Kütle / Geçirgenlik:</strong> Yaz bağıl nemi{' '}
+                <strong>%{hygro.summerRhPct}</strong> (Çiğ noktası{' '}
+                <strong>{hygro.summerDewPointC}°C</strong>, Gece-gündüz ΔT{' '}
+                <strong>{hygro.summerDiurnalRangeC}°C</strong>) ve kış bağıl nemi{' '}
+                <strong>%{hygro.winterRhPct}</strong> düzeyindedir. Bu higrotermal rejimde{' '}
+                <strong>{hygro.thermalMassStrategyTitle}</strong> ve{' '}
+                <strong>{hygro.recommendedPorosityLabel}</strong> başlangıç stratejisi önerilir.
+              </p>
+              <p>
+                <strong>03 · Topografya ve Yapısal Kütle Sınırı (kg/m²):</strong> Parsel{' '}
+                <strong>{tp.flatnessVerdict}</strong> karakterinde ve{' '}
+                <strong>
+                  {sm.soilTypeTitle} (TBDY 2018 {effectiveSoilClass})
+                </strong>{' '}
+                zemindedir. Sismik atalet kuvvetlerini sınırlamak için birim yapısal kütle{' '}
+                <strong>
+                  {effectiveMassCalc.recommendedUnitMassKgM2.min}–
+                  {effectiveMassCalc.recommendedUnitMassKgM2.max} kg/m²
+                </strong>{' '}
+                ({targetAreaM2.toLocaleString('tr-TR')} m² ölçekte toplam{' '}
+                <strong>
+                  {minBuildingTons.toLocaleString('tr-TR')}–{maxBuildingTons.toLocaleString('tr-TR')} ton
+                </strong>
+                ) aralığında tutulmalıdır.
+              </p>
+              {nearestObStations[0] && (
+                <p className="text-xs text-stone-600 pt-1.5 border-t border-stone-200">
+                  <strong>04 · Resmi Meteoroloji Referansı (Climate.OneBuilding.Org):</strong> Parsele en
+                  yakın uluslararası TMYx istasyonu{' '}
+                  <strong>
+                    {nearestObStations[0].station.name} (WMO #{nearestObStations[0].station.wmo},{' '}
+                    {nearestObStations[0].distanceKm} km, ASHRAE {nearestObStations[0].station.ashraeZone})
+                  </strong>{' '}
+                  —{' '}
+                  <a
+                    href={nearestObStations[0].station.zipUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-[#C85A17] font-semibold underline"
+                  >
+                    TMYx.2009-2023.zip İndir
+                  </a>
+                  .
+                </p>
+              )}
+            </div>
+
+            {/* Hızlı Çalışma Alanı Geçiş Butonları */}
+            <div className="flex flex-wrap gap-2">
               <button
                 type="button"
-                onClick={() => onRelocateExactPin(adjustedPin.lat, adjustedPin.lng)}
-                className="px-3 py-1.5 bg-[#181816] hover:bg-stone-800 text-white font-bold transition whitespace-nowrap"
+                onClick={() => onChangeReportTab('studio3d')}
+                className="px-3.5 py-2 bg-[#181816] hover:bg-stone-800 text-white text-xs font-bold inline-flex items-center gap-1.5"
               >
-                Bu Tam Noktaya Göre Analizi Yenile
+                <Box className="w-3.5 h-3.5 text-[#F59E0B]" /> 02 · 3D Soyut Kütle Stüdyosunu Aç
+              </button>
+              <button
+                type="button"
+                onClick={() => onChangeReportTab('climate')}
+                className="px-3.5 py-2 bg-[#FAF9F6] hover:bg-stone-100 border border-stone-300 text-[#181816] text-xs font-bold inline-flex items-center gap-1.5"
+              >
+                <Droplets className="w-3.5 h-3.5 text-sky-700" /> 03 · Givoni Psikrometrik & UTCI Analizi
+              </button>
+              <button
+                type="button"
+                onClick={() => onChangeReportTab('ts825')}
+                className="px-3.5 py-2 bg-[#FAF9F6] hover:bg-stone-100 border border-stone-300 text-[#181816] text-xs font-bold inline-flex items-center gap-1.5"
+              >
+                <ShieldCheck className="w-3.5 h-3.5 text-[#15803D]" /> 05 · TS 825:2024 (6 Bölge) & Malzeme
               </button>
             </div>
-          )}
-        </div>
-      </section>
+          </section>
+
+          {/* 2D İNTERAKTİF ORYANTASYON VE RÜZGAR GÜLÜ PUSULASI (Vektörel .SVG İndirmeli) */}
+          <OrientationCompass2D
+            blocks={currentBlocks}
+            currentRotationDeg={generatedOrientationDeg}
+            onChangeRotationDeg={setGeneratedOrientationDeg}
+            guidance={hygro.orientation}
+            windRose={ce.annualWindRose}
+            summerHumidityPct={hygro.summerRhPct}
+            latitudeDeg={city.lat}
+          />
+
+          {/* Doğrulanmış Uydu Parsel Haritası */}
+          <section className="bg-white border border-stone-200 p-4 sm:p-6 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <span className="font-mono text-[11px] font-bold text-stone-500">
+                  PARSEL KONUM TEYİDİ · UYDU GÖRÜNÜMÜ
+                </span>
+                <h3 className="text-sm font-bold text-[#181816]">
+                  Seçili Arsa Noktası (Yeni bir noktaya tıklayıp pini hassaslaştırabilirsiniz)
+                </h3>
+              </div>
+              <span className="font-mono text-[11px] text-stone-500">
+                {city.lat.toFixed(6)}°K, {city.lng.toFixed(6)}°D
+              </span>
+            </div>
+            <SiteMapPicker
+              lat={adjustedPin ? adjustedPin.lat : city.lat}
+              lng={adjustedPin ? adjustedPin.lng : city.lng}
+              interactivePick={true}
+              defaultLayer="satellite"
+              heightClass="h-64"
+              onPickCoordinate={(lat, lng) => setAdjustedPin({ lat, lng })}
+            />
+            {adjustedPin && (
+              <div className="bg-amber-50 border border-amber-300 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="text-amber-950 font-medium">
+                  Haritada yeni bir tam arsa noktası seçtiniz (
+                  <strong className="font-mono">
+                    {adjustedPin.lat.toFixed(5)}°K, {adjustedPin.lng.toFixed(5)}°D
+                  </strong>
+                  ).
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onRelocateExactPin(adjustedPin.lat, adjustedPin.lng)}
+                  className="px-3 py-1.5 bg-[#181816] hover:bg-stone-800 text-white font-bold transition whitespace-nowrap"
+                >
+                  Bu Tam Noktaya Göre Analizi Yenile
+                </button>
+              </div>
+            )}
+          </section>
+        </>
+      )}
 
       {/* ===================================================================== */}
-      {/* SOYUT MİMARİ KÜTLE, ORYANTASYON PUSULASI VE 3D ETÜT STÜDYOSU          */}
+      {/* SEKME 02: SOYUT MİMARİ KÜTLE VE 3D ETÜT STÜDYOSU                      */}
       {/* ===================================================================== */}
+      {activeReportTab === 'studio3d' && (
       <section id="bolum-3d" className="scroll-mt-16 bg-white border border-stone-200">
-        <button
-          type="button"
-          onClick={() => setShow3DStudio(!show3DStudio)}
-          className="w-full px-4 sm:px-6 py-4 sm:py-5 flex items-center justify-between text-left hover:bg-stone-50 transition"
-        >
+        <div className="px-4 sm:px-6 py-4 border-b border-stone-200 flex flex-wrap items-center justify-between gap-2">
           <div>
             <span className="font-mono text-xs font-bold text-[#C85A17]">
-              SOYUT MİMARİ KÜTLE VE ORYANTASYON STÜDYOSU · TASARIMI DİKTE ETMEYEN KONSEPT MAKET
+              SEKME 02 · SOYUT MİMARİ KÜTLE VE ORYANTASYON STÜDYOSU
             </span>
             <h3 className="text-base sm:text-lg font-bold text-[#181816] mt-0.5">
-              2D Oryantasyon Pusulası, Yalın 3D Kütle Maketi, Pafta Altlığı ve Serbest Kütle Çizimi
+              Yalın 3D Kütle Maketi, Parametrik & AI Şemalar, Pafta Altlığı ve Serbest Çizim
             </h3>
           </div>
-          {show3DStudio ? (
-            <ChevronUp className="w-5 h-5 shrink-0" />
-          ) : (
-            <ChevronDown className="w-5 h-5 shrink-0" />
-          )}
-        </button>
-
-        {show3DStudio && (
-          <div className="p-3.5 sm:p-6 pt-3 border-t border-stone-200 space-y-4 sm:space-y-5">
-            {/* 2D İNTERAKTİF ORYANTASYON VE RÜZGAR GÜLÜ PUSULASI */}
-            <OrientationCompass2D
-              blocks={currentBlocks}
-              currentRotationDeg={generatedOrientationDeg}
-              onChangeRotationDeg={setGeneratedOrientationDeg}
-              guidance={hygro.orientation}
-              windRose={ce.annualWindRose}
-              summerHumidityPct={hygro.summerRhPct}
-              latitudeDeg={city.lat}
+          <div className="flex items-center gap-2 text-xs bg-[#FAF9F6] border border-stone-300 px-3 py-1.5">
+            <span className="text-stone-600 font-semibold whitespace-nowrap">Kütle Oryantasyonu:</span>
+            <input
+              type="range"
+              min={-90}
+              max={90}
+              step={1}
+              value={generatedOrientationDeg}
+              onChange={(e) => setGeneratedOrientationDeg(Number(e.target.value))}
+              className="w-24 sm:w-32"
+              aria-label="Kütle grubu oryantasyon açısı"
             />
+            <strong className="font-mono text-[#C85A17] whitespace-nowrap">
+              {(((180 - Math.round(generatedOrientationDeg)) % 360) + 360) % 360}°
+            </strong>
+          </div>
+        </div>
+
+        {(show3DStudio || true) && (
+          <div className="p-3.5 sm:p-6 pt-4 space-y-4 sm:space-y-5">
 
             {/* 3 NET ETÜT MODU SEKMESİ */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
@@ -2990,10 +3213,12 @@ const ReportSections: React.FC<ReportSectionsProps> = ({
           </div>
         )}
       </section>
+      )}
 
       {/* ===================================================================== */}
-      {/* BÖLÜM 1: İKLİM, ONEBUILDING (TMYx/EPW), PSİKROMETRİK NEM & TERMAL KÜTLE */}
+      {/* SEKME 03: İKLİM, ONEBUILDING (TMYx/EPW), GİVONİ, UTCI & NEM-KÜTLE    */}
       {/* ===================================================================== */}
+      {activeReportTab === 'climate' && (
       <section
         id="bolum-iklim"
         className="scroll-mt-16 bg-white border border-stone-200 p-4 sm:p-8 space-y-5 sm:space-y-6"
@@ -3001,10 +3226,10 @@ const ReportSections: React.FC<ReportSectionsProps> = ({
         <div className="border-b border-stone-200 pb-3 flex flex-wrap items-start justify-between gap-2">
           <div>
             <span className="font-mono text-xs font-bold text-[#C85A17]">
-              BÖLÜM 01 · İKLİM, RÜZGAR, PSİKROMETRİK NEM VE TERMAL KÜTLE
+              SEKME 03 · İKLİM, GİVONİ PSİKROMETRİK DİYAGRAMI, UTCI & NEM-KÜTLE
             </span>
             <h3 className="text-lg font-bold text-[#181816] mt-0.5">
-              Rüzgar Yönü, Bağıl Nem, Çiğ Noktası ve Nem × Termal Kütle Etkileşimi
+              Rüzgar Yönü, Bağıl Nem, Givoni Pasif Stratejileri ve Dış Mekan UTCI Konforu
             </h3>
             <p className="text-xs text-stone-500 mt-1">
               Kaynak: {ce.sourceName} — {ce.periodLabel} ({ce.daysAnalyzed} gün)
@@ -3016,6 +3241,9 @@ const ReportSections: React.FC<ReportSectionsProps> = ({
             </span>
           )}
         </div>
+
+        {/* ETKİLEŞİMLİ GİVONİ PSİKROMETRİK SVG DİYAGRAMI + 4 MEVSİM DIŞ MEKAN UTCI & ASHRAE 55 */}
+        <GivoniPsychrometricChart city={city} />
 
         {/* RESMİ CLIMATE.ONEBUILDING.ORG TÜRKİYE (TUR_TURKIYE) İSTASYON EŞLEŞMESİ */}
         <div className="bg-[#FAF9F6] border border-stone-300 p-4 space-y-3 text-xs">
@@ -3317,17 +3545,19 @@ const ReportSections: React.FC<ReportSectionsProps> = ({
           </div>
         </div>
       </section>
+      )}
 
       {/* ===================================================================== */}
-      {/* BÖLÜM 2: TOPOĞRAFYA, TOPRAK/ZEMİN VE KAÇ KİLO KÜTLELİ BİNA OLMALI?    */}
+      {/* SEKME 04: TOPOĞRAFYA, ZEMİN VE YAPISAL KÜTLE SINIRI                   */}
       {/* ===================================================================== */}
+      {activeReportTab === 'soil' && (
       <section
         id="bolum-zemin"
         className="scroll-mt-16 bg-white border border-stone-200 p-4 sm:p-8 space-y-5 sm:space-y-6"
       >
         <div className="border-b border-stone-200 pb-3">
           <span className="font-mono text-xs font-bold text-[#C85A17]">
-            BÖLÜM 02 · TOPOĞRAFYA, TOPRAK YAPISI VE BİNA AĞIRLIĞI
+            SEKME 04 · TOPOĞRAFYA, TOPRAK YAPISI VE YAPISAL KÜTLE SINIRI
           </span>
           <h3 className="text-lg font-bold text-[#181816] mt-0.5">
             Arazi Düz mü, Eğimli mi? Toprak Yapısına Göre Nasıl Bina Yapılmalı?
@@ -3516,10 +3746,12 @@ const ReportSections: React.FC<ReportSectionsProps> = ({
           </div>
         </div>
       </section>
+      )}
 
       {/* ===================================================================== */}
-      {/* BÖLÜM 3: OPTİMAL BİNA KÜTLESİ, AVLU VE ODA METREKARE YERLEŞİMİ        */}
+      {/* SEKME 02 ALT: İKLİMSEL AVLU VE MEKAN PROGRAMI DAĞILIMI                */}
       {/* ===================================================================== */}
+      {activeReportTab === 'studio3d' && (
       <section className="bg-white border border-stone-200 p-4 sm:p-8 space-y-5 sm:space-y-6">
         <div className="border-b border-stone-200 pb-3">
           <span className="font-mono text-xs font-bold text-[#C85A17]">
@@ -3609,21 +3841,161 @@ const ReportSections: React.FC<ReportSectionsProps> = ({
           </table>
         </div>
       </section>
+      )}
 
       {/* ===================================================================== */}
-      {/* BÖLÜM 4: ÇATI EĞİM AÇISI VE YEREL SÜRDÜRÜLEBİLİR MALZEMELER            */}
+      {/* SEKME 05: TS 825:2024 (6 BÖLGE) + nSEB + ÇATI & YEREL MALZEMELER      */}
       {/* ===================================================================== */}
-      <section className="bg-white border border-stone-200 p-6 sm:p-8 space-y-6">
-        <div className="border-b border-stone-200 pb-3">
-          <span className="font-mono text-xs font-bold text-[#C85A17]">
-            BÖLÜM 04 · ÇATI AÇISI VE YEREL MALZEME SEÇİMİ
+      {activeReportTab === 'ts825' && (
+      <section className="bg-white border border-stone-200 p-4 sm:p-8 space-y-6">
+        <div className="border-b border-stone-200 pb-3 flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <span className="font-mono text-xs font-bold text-[#C85A17]">
+              SEKME 05 · TS 825:2024 (6 İKLİM BÖLGESİ), nSEB VE YEREL MALZEME MATRİSİ
+            </span>
+            <h3 className="text-lg font-bold text-[#181816] mt-0.5">
+              Güncel TS 825:2024 Kabuk Sınır Değerleri, Üst Örtü Açısı ve Düşük Karbonlu Yerel Malzemeler
+            </h3>
+            <p className="text-xs text-stone-500 mt-1">
+              Yürürlük: 1 Nisan 2025 (TS 825:2024 — 6 İklim Bölgesi & Zorunlu Soğutma Hesabı TS EN ISO 52016-1) · Aktif Parsel:{' '}
+              <strong>{assemblySummary.ts825Spec.label}</strong> ({city.heatingDegreeDays} HDD)
+            </p>
+          </div>
+          <span
+            className={`font-mono text-xs px-2.5 py-1 border font-bold ${
+              assemblySummary.passesTs825 && assemblySummary.passesTs825Roof
+                ? 'bg-[#F2FBF5] border-[#BBF7D0] text-[#166534]'
+                : 'bg-amber-50 border-amber-300 text-amber-900'
+            }`}
+          >
+            {assemblySummary.passesTs825 && assemblySummary.passesTs825Roof
+              ? `✓ TS 825:2024 Bölge ${city.ts825Zone} Uyumlu`
+              : `⚠ Bölge ${city.ts825Zone} Ek Yalıtım Gerekli`}
           </span>
-          <h3 className="text-lg font-bold text-[#181816] mt-0.5">
-            Üst Örtü / Çatı Tasarımı ve Lokasyona Yakın Sürdürülebilir Malzemeler
-          </h3>
-          <p className="text-xs text-stone-500 mt-1">
-            Kaynak: TS 825 Binalarda Isı Yalıtım Kuralları (Bölge {city.ts825Zone} Sınır U ≤{' '}
-            {assemblySummary.ts825WallLimit} W/m²K) & Bölgesel Üretim Mesafeleri
+        </div>
+
+        {/* TS 825:2024 4 ANA KABUK SINIRI + ÖNERİLEN YALITIM KALINLIĞI */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
+          <div className="bg-[#FAF9F6] border border-stone-200 p-3.5 space-y-1">
+            <span className="font-mono text-[10px] uppercase text-stone-500 block">
+              01 · Dış Duvar Sınırı (U_D)
+            </span>
+            <strong className="font-mono text-base text-[#181816] block">
+              ≤ {assemblySummary.ts825Spec.uWallMax.toFixed(2)} W/m²K
+            </strong>
+            <div className="text-[11px] text-stone-600">
+              Hesaplanan Kesit: <strong className="font-mono">{assemblySummary.wallUValueWm2K} W/m²K</strong>
+            </div>
+            <div className="text-[11px] font-semibold text-[#15803D]">
+              Min. Yalıtım: ~{assemblySummary.recommendedInsulationThicknessCm} cm
+            </div>
+          </div>
+
+          <div className="bg-[#FAF9F6] border border-stone-200 p-3.5 space-y-1">
+            <span className="font-mono text-[10px] uppercase text-stone-500 block">
+              02 · Çatı / Tavan Sınırı (U_T)
+            </span>
+            <strong className="font-mono text-base text-[#181816] block">
+              ≤ {assemblySummary.ts825Spec.uRoofMax.toFixed(2)} W/m²K
+            </strong>
+            <div className="text-[11px] text-stone-600">
+              Hesaplanan Çatı: <strong className="font-mono">{assemblySummary.roofUValueWm2K} W/m²K</strong>
+            </div>
+            <div className="text-[11px] font-semibold text-[#15803D]">
+              Min. Çatı Yalıtımı: ~{assemblySummary.recommendedRoofInsulationCm} cm
+            </div>
+          </div>
+
+          <div className="bg-[#FAF9F6] border border-stone-200 p-3.5 space-y-1">
+            <span className="font-mono text-[10px] uppercase text-stone-500 block">
+              03 · Taban & Pencere (U_t / U_p)
+            </span>
+            <strong className="font-mono text-base text-[#181816] block">
+              U_t ≤ {assemblySummary.ts825Spec.uFloorMax.toFixed(2)} · U_p ≤{' '}
+              {assemblySummary.ts825Spec.uWindowMax.toFixed(2)}
+            </strong>
+            <div className="text-[11px] text-stone-600">
+              ≥%60 Camlı Cephede: <strong className="font-mono">U_p ≤ {assemblySummary.ts825Spec.highGlazingUWindowMax.toFixed(2)}</strong>
+            </div>
+            <div className="text-[11px] text-[#C85A17] font-semibold">
+              {assemblySummary.ts825Spec.solarFactorGLabel}
+            </div>
+          </div>
+
+          <div className="bg-[#FAF9F6] border border-stone-200 p-3.5 space-y-1">
+            <span className="font-mono text-[10px] uppercase text-stone-500 block">
+              04 · nSEB & Gömülü Karbon
+            </span>
+            <strong
+              className={`font-mono text-sm block ${
+                assemblySummary.nsebMandatory ? 'text-[#C85A17]' : 'text-[#15803D]'
+              }`}
+            >
+              {assemblySummary.nsebMandatory
+                ? 'nSEB ZORUNLU (≥2.000 m²)'
+                : 'nSEB İsteğe Bağlı (<2.000 m²)'}
+            </strong>
+            <div className="text-[11px] text-stone-600">
+              {assemblySummary.nsebMandatory
+                ? 'Min. Enerji Sınıfı B + ≥%10 Yenilenebilir (PV / Isı Pompası)'
+                : 'B sınıfı & yenilenebilir entegrasyon tavsiye edilir'}
+            </div>
+            <div className="text-[11px] font-semibold text-[#181816]">
+              Yerel Malzeme Karbon Tasarrufu: %{Math.max(0, assemblySummary.carbonSavedPct)} (
+              {assemblySummary.totalProjectCarbonTons.toLocaleString('tr-TR')} tCO₂e)
+            </div>
+          </div>
+        </div>
+
+        {/* TS 825:2024 RESMİ 6 BÖLGE KARŞILAŞTIRMA TABLOSU */}
+        <div className="space-y-2">
+          <div className="text-xs font-bold text-[#181816]">
+            TS 825:2024 Resmi 6 İklim Bölgesi Sınır Değer Tablosu (Aktif Parsel Vurgulanmıştır)
+          </div>
+          <div className="overflow-x-auto border border-stone-200">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-[#FAF9F6] border-b border-stone-200 text-stone-600 font-mono">
+                <tr>
+                  <th className="py-2 px-3">Bölge</th>
+                  <th className="py-2 px-3">HDD Aralığı</th>
+                  <th className="py-2 px-3">Duvar U_D</th>
+                  <th className="py-2 px-3">Çatı U_T</th>
+                  <th className="py-2 px-3">Taban U_t</th>
+                  <th className="py-2 px-3">Pencere U_p</th>
+                  <th className="py-2 px-3">Cam Güneş Faktörü (g)</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-stone-200">
+                {([1, 2, 3, 4, 5, 6] as Ts825Zone2024[]).map((z) => {
+                  const spec = TS825_2024_LIMITS[z];
+                  const isCurrent = city.ts825Zone === z;
+                  return (
+                    <tr
+                      key={z}
+                      className={
+                        isCurrent ? 'bg-[#181816] text-white font-semibold' : 'bg-white text-stone-700'
+                      }
+                    >
+                      <td className="py-2 px-3 whitespace-nowrap font-mono">
+                        {isCurrent ? `▶ Bölge ${z}` : `Bölge ${z}`}
+                      </td>
+                      <td className="py-2 px-3 whitespace-nowrap font-mono">{spec.hddRangeLabel}</td>
+                      <td className="py-2 px-3 font-mono">{spec.uWallMax.toFixed(2)}</td>
+                      <td className="py-2 px-3 font-mono">{spec.uRoofMax.toFixed(2)}</td>
+                      <td className="py-2 px-3 font-mono">{spec.uFloorMax.toFixed(2)}</td>
+                      <td className="py-2 px-3 font-mono">{spec.uWindowMax.toFixed(2)}</td>
+                      <td className="py-2 px-3">{spec.solarFactorGLabel}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          <p className="text-[11px] text-stone-500">
+            Not: TS 825:2024 ile 6 bölgenin tamamında Low-E kaplamalı cam ve TS EN ISO 52016-1
+            yöntemiyle ısıtma + soğutma enerji hesabı zorunlu hale getirilmiştir. Cephe cam oranı
+            %60 ve üzeri olduğunda pencere sınırı U_p ≤ 1.60 W/m²K, opak duvar/çatı sınırları %25
+            daha sıkı uygulanır.
           </p>
         </div>
 
@@ -3674,10 +4046,12 @@ const ReportSections: React.FC<ReportSectionsProps> = ({
           })}
         </div>
       </section>
+      )}
 
       {/* ===================================================================== */}
       {/* BÖLÜM 5: AÇIK VE DOĞRULANABİLİR BİLİMSEL VERİ KAYNAKLARI              */}
       {/* ===================================================================== */}
+      {(activeReportTab === 'overview' || activeReportTab === 'ts825') && (
       <section className="bg-white border border-stone-200 p-6 space-y-3 text-xs text-stone-600">
         <div className="font-bold text-sm text-[#181816]">
           Veri Doğrulama ve Bilimsel Kaynakça (Bu Tam Konum İçin Teyit Linkleri)
@@ -3777,12 +4151,14 @@ const ReportSections: React.FC<ReportSectionsProps> = ({
             </a>
           </li>
           <li>
-            6. <strong>Isı Yalıtımı ve Malzeme Karbon Standartları:</strong> TS 825 Binalarda Isı
-            Yalıtım Kuralları Standardı, NOAA Güneş Denklemleri ve ICE v3 Yapı Malzemeleri LCA
-            Veritabanı.
+            6. <strong>Isı Yalıtımı, Konfor ve Malzeme Standartları:</strong> TS 825:2024 (1 Nisan
+            2025, 6 İklim Bölgesi &amp; TS EN ISO 52016-1), Binalarda Enerji Performansı nSEB
+            Yönetmeliği, Givoni-Milne Psikrometrik Diyagramı, Bröde UTCI / ASHRAE 55-2023, NOAA
+            Güneş Denklemleri ve ICE v3 Yapı Malzemeleri LCA Veritabanı.
           </li>
         </ul>
       </section>
+      )}
     </div>
   );
 };

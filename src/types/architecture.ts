@@ -30,7 +30,7 @@ export interface CityClimateProfile {
   elevationM: number;
   koppen: string;
   koppenDesc: string;
-  ts825Zone: 1 | 2 | 3 | 4 | 5;
+  ts825Zone: 1 | 2 | 3 | 4 | 5 | 6;
   climateType: ClimateZoneType;
   heatingDegreeDays: number;
   coolingDegreeDays: number;

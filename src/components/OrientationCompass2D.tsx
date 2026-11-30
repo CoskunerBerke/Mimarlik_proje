@@ -1,8 +1,9 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import { MassBlock } from '../types/architecture';
 import { MassingOrientationGuidance } from '../engine/hygroThermalEngine';
 import { WindDirectionBin } from '../engine/realSiteAnalyzer';
-import { RotateCcw } from 'lucide-react';
+import { downloadSvgElement } from '../utils/svgExport';
+import { Download, RotateCcw } from 'lucide-react';
 
 interface OrientationCompass2DProps {
   blocks: MassBlock[];
@@ -54,6 +55,7 @@ export const OrientationCompass2D: React.FC<OrientationCompass2DProps> = ({
   windRose,
   summerHumidityPct,
 }) => {
+  const svgRef = useRef<SVGSVGElement | null>(null);
   const size = 290;
   const cx = size / 2;
   const cy = size / 2;
@@ -91,21 +93,37 @@ export const OrientationCompass2D: React.FC<OrientationCompass2DProps> = ({
             Yalın Kütle Oryantasyonu ve Uzun Eksen Doğrultusu
           </h4>
         </div>
-        <span
-          className={`font-mono text-[11px] px-2.5 py-1 border font-semibold ${
-            isAlignedWithOptimum
-              ? 'bg-stone-900 text-white border-stone-900'
-              : 'bg-[#FAF9F6] text-stone-700 border-stone-300'
-          }`}
-        >
-          Aktif Cephe: {activeFacadeAzimuth}° (Öneri: {guidance.mainFacadeAzimuthDeg}°)
-        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          <span
+            className={`font-mono text-[11px] px-2.5 py-1 border font-semibold ${
+              isAlignedWithOptimum
+                ? 'bg-stone-900 text-white border-stone-900'
+                : 'bg-[#FAF9F6] text-stone-700 border-stone-300'
+            }`}
+          >
+            Aktif Cephe: {activeFacadeAzimuth}° (Öneri: {guidance.mainFacadeAzimuthDeg}°)
+          </span>
+          <button
+            type="button"
+            onClick={() =>
+              downloadSvgElement(
+                svgRef.current,
+                `iklimform_oryantasyon_pusulasi_${activeFacadeAzimuth}deg.svg`
+              )
+            }
+            className="px-2.5 py-1 bg-white hover:bg-stone-100 border border-stone-300 text-[11px] font-semibold text-[#181816] inline-flex items-center gap-1 whitespace-nowrap"
+            title="Illustrator / Rhino / InDesign için vektörel SVG indir"
+          >
+            <Download className="w-3 h-3 text-[#C85A17]" /> Vektörel .SVG İndir
+          </button>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-center">
         {/* SOL: SVG KUTUPSAL RÜZGAR GÜLÜ + GÜNEŞ + KÜTLE ORYANTASYON DİYAGRAMI */}
         <div className="md:col-span-5 flex flex-col items-center">
           <svg
+            ref={svgRef}
             viewBox={`0 0 ${size} ${size}`}
             className="w-full max-w-[270px] h-auto select-none"
             role="img"

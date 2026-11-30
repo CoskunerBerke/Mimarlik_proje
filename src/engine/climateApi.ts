@@ -206,11 +206,21 @@ export async function fetchLiveClimateProfile(
     koppenDesc = 'Ilıman Karasal İklim (Canlı ERA5)';
   }
 
-  const ts825Zone: 1 | 2 | 3 | 4 | 5 =
-    hdd < 1400 ? 1 : hdd < 2200 ? 2 : hdd < 3100 ? 3 : hdd < 4000 ? 4 : 5;
+  const ts825Zone: 1 | 2 | 3 | 4 | 5 | 6 =
+    hdd < 1050 ? 1 : hdd < 1650 ? 2 : hdd < 2250 ? 3 : hdd < 2950 ? 4 : hdd < 3750 ? 5 : 6;
 
   const snowLoad =
-    ts825Zone === 5 ? 1.6 : ts825Zone === 4 ? 1.15 : ts825Zone === 3 ? 0.9 : ts825Zone === 2 ? 0.75 : 0.5;
+    ts825Zone >= 6
+      ? 1.75
+      : ts825Zone === 5
+        ? 1.45
+        : ts825Zone === 4
+          ? 1.15
+          : ts825Zone === 3
+            ? 0.9
+            : ts825Zone === 2
+              ? 0.7
+              : 0.5;
 
   const passiveStrategies: string[] = [
     `Yaz hakim rüzgarı (${seasons.summer.windLabel}, ${seasons.summer.windSpeedMs} m/s) yönünde doğal çapraz havalandırma`,

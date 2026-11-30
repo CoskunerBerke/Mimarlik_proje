@@ -447,3 +447,117 @@ export function computeLiveMassingMetrics(blocks: MassBlock[]): {
     avgAspectRatio: footprintM2 > 0 ? Number((weightedAspect / footprintM2).toFixed(2)) : 1,
   };
 }
+
+export interface SeasonalOutdoorUtci {
+  season: SeasonKey;
+  seasonLabel: string;
+  /** Gündüz açık güneş altında dış mekan UTCI (°C) */
+  sunExposedUtciC: number;
+  /** Gölgeli avlu / kütle gölgesinde dış mekan UTCI (°C) */
+  shadedUtciC: number;
+  /** Gölgeleme / avlu kütle kurgusunun sağladığı termal stres azalması (°C) */
+  shadeCoolingDeltaC: number;
+  sunStressLabel: string;
+  shadedStressLabel: string;
+  /** ASHRAE 55 Doğal Havalandırmalı Uyarlanabilir İç Konfor Bandı (%80 kabul) */
+  ashrae55OptC: number;
+  ashrae55MinC: number;
+  ashrae55MaxC: number;
+}
+
+export function classifyUtciStress(utciC: number): string {
+  if (utciC > 46) return 'Aşırı Sıcaklık Stresi';
+  if (utciC > 38) return 'Çok Güçlü Sıcaklık Stresi';
+  if (utciC > 32) return 'Güçlü Sıcaklık Stresi';
+  if (utciC > 26) return 'Orta Sıcaklık Stresi';
+  if (utciC >= 9) return 'Termal Stres Yok (Konforlu)';
+  if (utciC >= 0) return 'Hafif Soğuk Stresi';
+  if (utciC >= -13) return 'Orta Soğuk Stresi';
+  return 'Güçlü Soğuk Stresi';
+}
+
+/**
+ * Bröde et al. (2012) / COST Action 730 Fiala-UTCI tabanlı dış mekan termal konfor indeksi.
+ * Ta: Kuru termometre sıcaklığı (°C), Tmrt: Ortalama ışınım sıcaklığı (°C),
+ * v10m: 10m rüzgar hızı (m/s), rhPct: Bağıl nem (%)
+ */
+export function estimateUtciC(
+  taC: number,
+  tmrtC: number,
+  v10mMs: number,
+  rhPct: number
+): number {
+  const v = Math.max(0.5, Math.min(17, v10mMs));
+  const rh = Math.max(5, Math.min(100, rhPct));
+  const es = 6.112 * Math.exp((17.67 * taC) / (taC + 243.5));
+  const ea = (es * rh) / 100; // hPa
+  const dTmrt = Math.max(-15, Math.min(45, tmrtC - taC));
+
+  // Işınım etkisi (rüzgar arttıkça ışınım yükü konveksiyonla hafifçe dengelenir)
+  const radOffset = dTmrt * (0.255 - 0.0085 * Math.min(10, v));
+
+  // Rüzgar etkisi: 28°C altında serinletir (wind chill), 33°C üstünde kuru sıcak rüzgar yük bindirir
+  let windOffset = 0;
+  if (taC < 29) {
+    const chillFactor = Math.max(0, 29 - taC);
+    windOffset = -0.115 * chillFactor * Math.pow(v - 0.4, 0.56);
+  } else if (taC > 33) {
+    windOffset = 0.045 * (taC - 33) * Math.pow(v - 0.5, 0.45);
+  }
+
+  // Yüksek nem + yüksek sıcaklık buharlaşma engeli
+  let humOffset = 0;
+  if (taC > 22 && ea > 14) {
+    humOffset = 0.135 * (ea - 14) * Math.min(1.6, (taC - 20) / 11);
+  }
+
+  return Number((taC + radOffset + windOffset + humOffset).toFixed(1));
+}
+
+/**
+ * 4 mevsim için açık güneş altı vs. gölgeli avlu UTCI dış mekan termal konforu ve
+ * ASHRAE 55-2023 Uyarlanabilir İç Mekan Konfor Bandını (T_comf = 0.31*T_out + 17.8 ± 3.5°C) hesaplar.
+ */
+export function computeSeasonalUtciAndAshrae55(city: CityClimateProfile): SeasonalOutdoorUtci[] {
+  const order: SeasonKey[] = ['spring', 'summer', 'autumn', 'winter'];
+  return order.map((sk) => {
+    const st = city.seasons[sk];
+    // Öğleden sonra gündüz aktivite sıcaklığı (avg + 0.65 * (max - avg))
+    const daytimeTa = Number((st.avgTempC + 0.65 * Math.max(2, st.maxTempC - st.avgTempC)).toFixed(1));
+    const daytimeRh = Math.max(15, Math.min(95, st.humidityPct - (sk === 'summer' ? 8 : 4)));
+
+    // Açık güneş altında Tmrt (direkt + yaygın radyasyon + yer yansıması)
+    const dirRad = Math.max(120, st.directRadiationWm2);
+    const diffRad = Math.max(40, st.diffuseRadiationWm2);
+    const sunDeltaMrt = Math.min(24, Math.max(5, dirRad * 0.024 + diffRad * 0.01));
+    const sunTmrt = daytimeTa + sunDeltaMrt;
+
+    // Gölgeli avlu / kütle gölgesi altında Tmrt (direkt güneş kesilmiş, avlu rüzgarı %30 sakinleşmiş)
+    const shadedDeltaMrt = Math.min(4.5, diffRad * 0.009) - (st.humidityPct < 45 && sk === 'summer' ? 1.2 : 0);
+    const shadedTmrt = daytimeTa + shadedDeltaMrt;
+    const courtyardWind = Math.max(0.6, st.windSpeedMs * (sk === 'winter' ? 0.55 : 0.78));
+
+    const sunExposedUtciC = estimateUtciC(daytimeTa, sunTmrt, st.windSpeedMs, daytimeRh);
+    const shadedUtciC = estimateUtciC(daytimeTa, shadedTmrt, courtyardWind, daytimeRh);
+    const shadeCoolingDeltaC = Number((sunExposedUtciC - shadedUtciC).toFixed(1));
+
+    // ASHRAE 55 Adaptive Comfort (geçerli dış ortam aralığı 10°C – 33.5°C)
+    const tOutClamped = Math.max(10, Math.min(33.5, st.avgTempC));
+    const ashrae55OptC = Number((0.31 * tOutClamped + 17.8).toFixed(1));
+    const ashrae55MinC = Number((ashrae55OptC - 3.5).toFixed(1));
+    const ashrae55MaxC = Number((ashrae55OptC + 3.5).toFixed(1));
+
+    return {
+      season: sk,
+      seasonLabel: SEASON_LABELS[sk],
+      sunExposedUtciC,
+      shadedUtciC,
+      shadeCoolingDeltaC,
+      sunStressLabel: classifyUtciStress(sunExposedUtciC),
+      shadedStressLabel: classifyUtciStress(shadedUtciC),
+      ashrae55OptC,
+      ashrae55MinC,
+      ashrae55MaxC,
+    };
+  });
+}

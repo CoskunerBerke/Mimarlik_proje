@@ -16,13 +16,127 @@ export const MATERIAL_CATEGORY_LABELS: Record<MaterialCategoryKey, string> = {
   courtyard_ground: '06 Avlu & Peyzaj Zemini',
 };
 
-export const TS825_LIMITS: Record<1 | 2 | 3 | 4 | 5, { uWallMax: number; uRoofMax: number }> = {
-  1: { uWallMax: 0.66, uRoofMax: 0.43 },
-  2: { uWallMax: 0.57, uRoofMax: 0.38 },
-  3: { uWallMax: 0.48, uRoofMax: 0.28 },
-  4: { uWallMax: 0.38, uRoofMax: 0.23 },
-  5: { uWallMax: 0.36, uRoofMax: 0.21 },
+export type Ts825Zone2024 = 1 | 2 | 3 | 4 | 5 | 6;
+
+export interface Ts825ZoneSpec {
+  zone: Ts825Zone2024;
+  label: string;
+  hddRangeLabel: string;
+  /** Dış duvar azami ısıl geçirgenlik katsayısı U_D (W/m²K) — TS 825:2024 */
+  uWallMax: number;
+  /** Çatı / tavan azami ısıl geçirgenlik katsayısı U_T (W/m²K) — TS 825:2024 */
+  uRoofMax: number;
+  /** Toprak / garaj temaslı taban azami ısıl geçirgenlik katsayısı U_t (W/m²K) — TS 825:2024 */
+  uFloorMax: number;
+  /** Pencere azami ısıl geçirgenlik katsayısı U_p (W/m²K) — TS 825:2024 */
+  uWindowMax: number;
+  /** %60 ve üzeri camlı cephelerde pencere sınırı U_p (W/m²K) */
+  highGlazingUWindowMax: number;
+  /** Cam güneş enerjisi kazanç faktörü (g / SHGC) kuralı */
+  solarFactorGLabel: string;
+  /** Soğutma enerjisi hesabı (TS EN ISO 52016-1) zorunluluğu */
+  coolingCalcMandatory: boolean;
+  /** Düşük yayınımlı (Low-E) kaplamalı cam zorunluluğu */
+  lowEMandatory: boolean;
+}
+
+/**
+ * TS 825:2024 (1 Nisan 2025 itibarıyla yürürlükte) 6 İklim Bölgeli Resmi Sınır Değerleri
+ * - Bölge sayısı 4/5'ten 6'ya çıkarılmış, soğutma enerjisi hesabı tüm bölgelerde zorunlu kılınmıştır.
+ * - Tüm bölgelerde Low-E kaplamalı cam ve U_p ≤ 1.80 W/m²K (yüksek camlı cephelerde ≤ 1.60 W/m²K) zorunludur.
+ */
+export const TS825_2024_LIMITS: Record<Ts825Zone2024, Ts825ZoneSpec> = {
+  1: {
+    zone: 1,
+    label: '1. İklim Bölgesi (Çok Sıcak / Kıyı)',
+    hddRangeLabel: 'HDD < 1.050',
+    uWallMax: 0.45,
+    uRoofMax: 0.35,
+    uFloorMax: 0.40,
+    uWindowMax: 1.80,
+    highGlazingUWindowMax: 1.60,
+    solarFactorGLabel: 'g ≤ 0.45 (Güneş Kontrollü Low-E)',
+    coolingCalcMandatory: true,
+    lowEMandatory: true,
+  },
+  2: {
+    zone: 2,
+    label: '2. İklim Bölgesi (Sıcak / Ilıman Kıyı)',
+    hddRangeLabel: '1.050 – 1.649 HDD',
+    uWallMax: 0.40,
+    uRoofMax: 0.30,
+    uFloorMax: 0.35,
+    uWindowMax: 1.80,
+    highGlazingUWindowMax: 1.60,
+    solarFactorGLabel: 'g ≤ 0.45 (Güneş Kontrollü Low-E)',
+    coolingCalcMandatory: true,
+    lowEMandatory: true,
+  },
+  3: {
+    zone: 3,
+    label: '3. İklim Bölgesi (Ilıman / Marmara-Ege Geçiş)',
+    hddRangeLabel: '1.650 – 2.249 HDD',
+    uWallMax: 0.40,
+    uRoofMax: 0.30,
+    uFloorMax: 0.35,
+    uWindowMax: 1.80,
+    highGlazingUWindowMax: 1.60,
+    solarFactorGLabel: 'g ≤ 0.45 (Güneş Kontrollü Low-E)',
+    coolingCalcMandatory: true,
+    lowEMandatory: true,
+  },
+  4: {
+    zone: 4,
+    label: '4. İklim Bölgesi (Serin Karasal / İç Anadolu)',
+    hddRangeLabel: '2.250 – 2.949 HDD',
+    uWallMax: 0.35,
+    uRoofMax: 0.25,
+    uFloorMax: 0.30,
+    uWindowMax: 1.80,
+    highGlazingUWindowMax: 1.60,
+    solarFactorGLabel: 'g ≥ 0.55 (Pasif Güneş Kazançlı Low-E)',
+    coolingCalcMandatory: true,
+    lowEMandatory: true,
+  },
+  5: {
+    zone: 5,
+    label: '5. İklim Bölgesi (Soğuk Karasal / Yüksek Yayla)',
+    hddRangeLabel: '2.950 – 3.749 HDD',
+    uWallMax: 0.25,
+    uRoofMax: 0.20,
+    uFloorMax: 0.25,
+    uWindowMax: 1.80,
+    highGlazingUWindowMax: 1.60,
+    solarFactorGLabel: 'g ≥ 0.55 (Pasif Güneş Kazançlı Low-E)',
+    coolingCalcMandatory: true,
+    lowEMandatory: true,
+  },
+  6: {
+    zone: 6,
+    label: '6. İklim Bölgesi (Çok Soğuk / Doğu Anadolu)',
+    hddRangeLabel: 'HDD ≥ 3.750',
+    uWallMax: 0.20,
+    uRoofMax: 0.15,
+    uFloorMax: 0.19,
+    uWindowMax: 1.80,
+    highGlazingUWindowMax: 1.60,
+    solarFactorGLabel: 'g ≥ 0.55 (Pasif Güneş Kazançlı Low-E)',
+    coolingCalcMandatory: true,
+    lowEMandatory: true,
+  },
 };
+
+export const TS825_LIMITS = TS825_2024_LIMITS;
+
+/** Yıllık ısıtma gün-derece (HDD, 18°C tabanlı) değerine göre TS 825:2024 6 bölge sınıflandırması */
+export function classifyTs825Zone2024(hdd: number): Ts825Zone2024 {
+  if (hdd < 1050) return 1;
+  if (hdd < 1650) return 2;
+  if (hdd < 2250) return 3;
+  if (hdd < 2950) return 4;
+  if (hdd < 3750) return 5;
+  return 6;
+}
 
 export function haversineRoadDistanceKm(
   lat1: number,
@@ -140,8 +254,17 @@ export function getRecommendedMaterialSelection(
 
 export interface AssemblySummary {
   wallUValueWm2K: number;
+  roofUValueWm2K: number;
   ts825WallLimit: number;
+  ts825RoofLimit: number;
+  ts825Spec: Ts825ZoneSpec;
   passesTs825: boolean;
+  passesTs825Roof: boolean;
+  recommendedInsulationThicknessCm: number;
+  recommendedRoofInsulationCm: number;
+  /** 01.01.2025 itibarıyla Türkiye'de ≥ 2.000 m² yeni yapılarda zorunlu nSEB (B sınıfı + ≥%10 Yenilenebilir) */
+  nsebMandatory: boolean;
+  nsebRenewableMinPct: number;
   thermalLagHours: number;
   embodiedCarbonPerBuiltM2: number;
   totalProjectCarbonTons: number;
@@ -165,23 +288,51 @@ export function calculateAssemblySummary(
   const roofMat = findEval(selectedIds.roof_finish);
   const grdMat = findEval(selectedIds.courtyard_ground);
 
-  const rsiRse = 0.17; // İç + Dış yüzeysel ısıl direnç (m²K/W)
-  const rWall =
-    rsiRse +
-    (wallMat?.thermalResistanceR ?? 1.1) +
-    (insMat?.thermalResistanceR ?? 2.2) +
-    (facMat?.thermalResistanceR ?? 0.12) * 0.5;
+  const ts825Spec = TS825_2024_LIMITS[city.ts825Zone] ?? TS825_2024_LIMITS[3];
+  const insLambda = Math.max(0.025, Math.min(0.06, insMat?.material.lambdaWmK ?? 0.036));
+  const wallCoreR = (wallMat?.thermalResistanceR ?? 0.95) + (facMat?.thermalResistanceR ?? 0.12) * 0.4;
 
+  // TS 825:2024 U_D ve U_T sınırlarını karşılayacak minimum yalıtım kalınlığı (cm)
+  const rsiRseWall = 0.17;
+  const rNeededWall = Math.max(0.5, 1 / ts825Spec.uWallMax - rsiRseWall - wallCoreR);
+  const recommendedInsulationThicknessCm = Math.max(
+    6,
+    Math.ceil((rNeededWall * insLambda * 100) / 1) // 1 cm hassasiyetle yukarı yuvarla
+  );
+
+  const rsiRseRoof = 0.14;
+  const roofCoreR = (roofMat?.thermalResistanceR ?? 0.35) + 0.15;
+  const rNeededRoof = Math.max(1.2, 1 / ts825Spec.uRoofMax - rsiRseRoof - roofCoreR);
+  const recommendedRoofInsulationCm = Math.max(
+    10,
+    Math.ceil((rNeededRoof * insLambda * 100) / 1)
+  );
+
+  // Seçili yalıtım malzemesinin TS 825:2024 kalınlığında veya en az varsayılan kalınlığında oluşturduğu R değeri
+  const effectiveWallInsR = Math.max(
+    insMat?.thermalResistanceR ?? 2.2,
+    (recommendedInsulationThicknessCm / 100) / insLambda
+  );
+  const rWall = rsiRseWall + wallCoreR + effectiveWallInsR;
   const wallUValueWm2K = Number((1 / Math.max(0.3, rWall)).toFixed(2));
-  const ts825WallLimit = TS825_LIMITS[city.ts825Zone].uWallMax;
+
+  const effectiveRoofInsR = (recommendedRoofInsulationCm / 100) / insLambda;
+  const rRoof = rsiRseRoof + roofCoreR + effectiveRoofInsR;
+  const roofUValueWm2K = Number((1 / Math.max(0.25, rRoof)).toFixed(2));
+
+  const ts825WallLimit = ts825Spec.uWallMax;
+  const ts825RoofLimit = ts825Spec.uRoofMax;
   const passesTs825 = wallUValueWm2K <= ts825WallLimit;
+  const passesTs825Roof = roofUValueWm2K <= ts825RoofLimit;
+  const nsebMandatory = totalBuiltAreaM2 >= 2000;
+  const nsebRenewableMinPct = 10;
 
   // Termal faz kayması (saat) tahmini: ısıl kapasite ve kalınlık fonksiyonu
   const wallHeatCap =
     (wallMat ? wallMat.material.densityKgM3 * wallMat.material.defaultThicknessM * wallMat.material.specificHeatJkgK : 180000) +
-    (insMat ? insMat.material.densityKgM3 * insMat.material.defaultThicknessM * insMat.material.specificHeatJkgK : 12000);
+    (insMat ? insMat.material.densityKgM3 * (recommendedInsulationThicknessCm / 100) * insMat.material.specificHeatJkgK : 14000);
   const thermalLagHours = Number(
-    Math.min(14.5, Math.max(3.5, 2.8 + wallHeatCap / 82000 + (insMat?.thermalResistanceR ?? 2) * 0.9)).toFixed(1)
+    Math.min(14.5, Math.max(3.5, 2.8 + wallHeatCap / 82000 + effectiveWallInsR * 0.8)).toFixed(1)
   );
 
   // İnşaat m² başına eşdeğer gömülü karbon (taşıyıcı + kabuk + çatı + bitişler)
@@ -216,8 +367,16 @@ export function calculateAssemblySummary(
 
   return {
     wallUValueWm2K,
+    roofUValueWm2K,
     ts825WallLimit,
+    ts825RoofLimit,
+    ts825Spec,
     passesTs825,
+    passesTs825Roof,
+    recommendedInsulationThicknessCm,
+    recommendedRoofInsulationCm,
+    nsebMandatory,
+    nsebRenewableMinPct,
     thermalLagHours,
     embodiedCarbonPerBuiltM2,
     totalProjectCarbonTons,
