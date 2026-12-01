@@ -87,11 +87,15 @@ export const OrientationCompass2D: React.FC<OrientationCompass2DProps> = ({
       <div className="flex flex-wrap items-start justify-between gap-2 border-b border-stone-200 pb-3">
         <div>
           <span className="font-mono text-[11px] font-bold uppercase tracking-wider text-stone-500">
-            ORYANTASYON MATRİSİ · GÜNEŞ + RÜZGAR + NEM
+            YÖN PUSULASI · GÜNEŞ &amp; RÜZGAR REHBERİ
           </span>
           <h4 className="text-sm sm:text-base font-bold text-[#181816] mt-0.5">
-            Yalın Kütle Oryantasyonu ve Uzun Eksen Doğrultusu
+            Binayı Hangi Yöne Döndürmelisin? (Aşağıdaki Sürgüyle Canlı Deneyebilirsin)
           </h4>
+          <p className="text-xs text-stone-600 mt-0.5">
+            <strong>Turuncu çizgi</strong> binanın ön cephesini, <strong>yeşil dilim</strong> en
+            ideal güneş yönünü, <strong>mavi üçgenler</strong> rüzgarın geldiği yönleri gösterir.
+          </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <span
@@ -101,7 +105,9 @@ export const OrientationCompass2D: React.FC<OrientationCompass2DProps> = ({
                 : 'bg-[#FAF9F6] text-stone-700 border-stone-300'
             }`}
           >
-            Aktif Cephe: {activeFacadeAzimuth}° (Öneri: {guidance.mainFacadeAzimuthDeg}°)
+            {isAlignedWithOptimum
+              ? `✓ İdeal Yönde (${activeFacadeAzimuth}°)`
+              : `Ön Cephe: ${activeFacadeAzimuth}° (İdeal: ${guidance.mainFacadeAzimuthDeg}°)`}
           </span>
           <button
             type="button"
@@ -112,9 +118,9 @@ export const OrientationCompass2D: React.FC<OrientationCompass2DProps> = ({
               )
             }
             className="px-2.5 py-1 bg-white hover:bg-stone-100 border border-stone-300 text-[11px] font-semibold text-[#181816] inline-flex items-center gap-1 whitespace-nowrap"
-            title="Illustrator / Rhino / InDesign için vektörel SVG indir"
+            title="Çizim programları için vektörel SVG indir"
           >
-            <Download className="w-3 h-3 text-[#C85A17]" /> Vektörel .SVG İndir
+            <Download className="w-3 h-3 text-[#C85A17]" /> Çizim İndir (.SVG)
           </button>
         </div>
       </div>
@@ -305,15 +311,15 @@ export const OrientationCompass2D: React.FC<OrientationCompass2DProps> = ({
           <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[10px] text-stone-600 mt-1">
             <span className="flex items-center gap-1">
               <span className="w-2.5 h-2.5 inline-block bg-[#15803D]/40 border border-[#15803D]" />
-              Optimum Cephe Aralığı
+              En İyi Güneş Yönü
             </span>
             <span className="flex items-center gap-1">
               <span className="w-2.5 h-2.5 inline-block bg-[#0284C7]/30 border border-[#0369A1]" />
-              Rüzgar Frekansı
+              Rüzgarın Geldiği Yön
             </span>
             <span className="flex items-center gap-1">
               <span className="w-2.5 h-2.5 inline-block bg-[#DC2626]/25 border border-[#DC2626]/50" />
-              Batı Isı Yükü
+              Sıcak Batı Güneşi
             </span>
           </div>
         </div>
@@ -322,24 +328,24 @@ export const OrientationCompass2D: React.FC<OrientationCompass2DProps> = ({
         <div className="md:col-span-7 space-y-3 text-xs">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div className="bg-[#FAF9F6] border border-stone-200 p-3">
-              <span className="text-[11px] text-stone-500 block">Önerilen Uzun Eksen Doğrultusu</span>
-              <strong className="font-mono text-sm text-[#181816] block mt-0.5">
-                {guidance.longAxisBearingLabel}
-              </strong>
-              <span className="text-[11px] text-stone-600 block mt-0.5">
+              <span className="text-[11px] text-stone-500 block">Önerilen Bina Yönü</span>
+              <strong className="text-sm text-[#181816] block mt-0.5">
                 {guidance.humanSummary}
+              </strong>
+              <span className="text-[11px] text-stone-500 font-mono block mt-0.5">
+                Uzun eksen: {guidance.longAxisBearingLabel}
               </span>
             </div>
 
             <div className="bg-[#FAF9F6] border border-stone-200 p-3">
               <span className="text-[11px] text-stone-500 block">
-                Önerilen Kütle En/Boy & Kompaktlık
+                Önerilen Bina Oranı (En / Boy)
               </span>
               <strong className="font-mono text-sm text-[#181816] block mt-0.5">
                 {guidance.recommendedAspectRatioLabel}
               </strong>
               <span className="text-[11px] text-stone-600 block mt-0.5">
-                {guidance.targetSvRatioLabel} · Yaz Nem: %{summerHumidityPct}
+                Yaz nemi %{summerHumidityPct} · {guidance.targetSvRatioLabel}
               </span>
             </div>
           </div>
@@ -348,7 +354,7 @@ export const OrientationCompass2D: React.FC<OrientationCompass2DProps> = ({
           <div className="bg-[#FAF9F6] border border-stone-300 p-3 space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <label className="font-semibold text-[#181816]">
-                Tüm Kütle Grubu Oryantasyon Açısı (3D & Plan Eşzamanlı)
+                Binayı Döndür (3D Modelde de Anında Döner)
               </label>
               <div className="flex items-center gap-2">
                 <span className="font-mono font-bold text-[#C85A17]">

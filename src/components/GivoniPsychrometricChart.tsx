@@ -245,16 +245,11 @@ export const GivoniPsychrometricChart: React.FC<GivoniPsychrometricChartProps> =
       <div className="flex flex-wrap items-start justify-between gap-2 border-b border-stone-200 pb-3">
         <div>
           <span className="font-mono text-[11px] font-bold uppercase tracking-wider text-[#C85A17]">
-            GİVONİ-MİLNE PSİKROMETRİK DİYAGRAMI · DIŞ MEKAN UTCI & ASHRAE 55
+            SICAKLIK &amp; NEM HARİTASI (GİVONİ DİYAGRAMI) · GÖLGE KONFORU
           </span>
           <h4 className="text-sm sm:text-base font-bold text-[#181816] mt-0.5">
-            Pasif İklim Stratejisi Bölgeleri, 4 Mevsim Gece-Gündüz Vektörleri ve Gölgeli Avlu Konforu
+            Klimasız Rahat Etmek İçin Hangi Çözüm İşe Yarar?
           </h4>
-          <p className="text-[11px] text-stone-500 mt-0.5">
-            Atmosfer basıncı rakıma göre düzeltilmiştir: <strong>{pressureHpa} hPa</strong> (Rakım:{' '}
-            {city.elevationM} m) — Her çizgi o mevsimin gece en düşük sıcaklığından gündüz pik
-            sıcaklığına uzanır.
-          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -267,7 +262,7 @@ export const GivoniPsychrometricChart: React.FC<GivoniPsychrometricChartProps> =
                 : 'bg-[#FAF9F6] text-stone-700 border-stone-300'
             }`}
           >
-            {showZones ? 'Givoni Bölgeleri: Açık' : 'Givoni Bölgeleri: Gizli'}
+            {showZones ? 'Çözüm Bölgeleri: Açık' : 'Çözüm Bölgeleri: Gizli'}
           </button>
 
           <button
@@ -279,11 +274,22 @@ export const GivoniPsychrometricChart: React.FC<GivoniPsychrometricChartProps> =
               )
             }
             className="px-2.5 py-1 bg-white hover:bg-stone-100 border border-stone-300 text-[11px] font-semibold text-[#181816] inline-flex items-center gap-1 whitespace-nowrap"
-            title="Rhino / Illustrator / InDesign paftası için vektörel SVG indir"
+            title="Çizim programları için vektörel SVG indir"
           >
-            <Download className="w-3 h-3 text-[#C85A17]" /> Vektörel .SVG İndir
+            <Download className="w-3 h-3 text-[#C85A17]" /> Grafiği İndir (.SVG)
           </button>
         </div>
+      </div>
+
+      {/* SADE TÜRKÇE "BU GRAFİK NASIL OKUNUR?" KUTUSU */}
+      <div className="bg-[#FAF9F5] border-l-4 border-[#C85A17] px-3.5 py-2.5 text-xs text-stone-700 leading-relaxed">
+        <strong>Bu grafik nasıl okunur?</strong> Yataydaki her renkli çizgi bir mevsimin gece en
+        serin halinden (○) gündüz en sıcak haline (●) gidişini gösterir. Çizgi hangi renkli kutunun
+        içine düşüyorsa (örneğin <em>Doğal Havalandırma</em> veya <em>Yüksek Termal Kütle</em>), o
+        mevsimde klima/kombi açmadan rahat etmenin yolu odur.{' '}
+        <span className="text-stone-500">
+          (Rakım {city.elevationM} m · Basınç {pressureHpa} hPa)
+        </span>
       </div>
 
       {/* ETKİLEŞİMLİ VEKTÖREL SVG GİVONİ PSİKROMETRİK DİYAGRAMI */}
@@ -578,15 +584,20 @@ export const GivoniPsychrometricChart: React.FC<GivoniPsychrometricChartProps> =
           <div className="font-bold text-xs sm:text-sm text-[#181816] flex items-center gap-1.5">
             <Umbrella className="w-4 h-4 text-[#C85A17]" />
             <span>
-              Dış Mekan Termal Konforu (UTCI — Açık Güneş vs. Gölgeli Avlu) & ASHRAE 55 İç Konfor Bandı
+              Dışarıda Hissedilen Sıcaklık: Açık Güneş vs. Gölgeli Bahçe / Avlu (UTCI)
             </span>
           </div>
           {summerUtci && (
             <span className="font-mono text-[11px] px-2.5 py-1 bg-[#F2FBF5] border border-[#BBF7D0] text-[#166534] font-bold">
-              Yaz Kütle/Avlu Gölgeleme Kazancı: -{summerUtci.shadeCoolingDeltaC}°C UTCI
+              Yazın Gölge Serinletmesi: -{summerUtci.shadeCoolingDeltaC}°C
             </span>
           )}
         </div>
+        <p className="text-xs text-stone-600">
+          Güneşin altında durmakla bina/saçak gölgesinde durmak arasında hissedilen sıcaklık farkı
+          aşağıdadır. En alttaki <strong>İdeal İç Sıcaklık (ASHRAE 55)</strong> ise klima açmadan
+          oda içinde rahat edeceğiniz aralığı gösterir.
+        </p>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
           {utciRows.map((row) => (

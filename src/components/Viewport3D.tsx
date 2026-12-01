@@ -2301,8 +2301,8 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           >
             <Building2 className="w-3.5 h-3.5 text-stone-700" />
             {osmLoading
-              ? 'OSM Yükleniyor...'
-              : `Çevre (${osmBuildings.length})`}
+              ? 'Komşular Yükleniyor...'
+              : `Çevre Binalar (${osmBuildings.length})`}
           </button>
 
           <button
@@ -2313,10 +2313,10 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                 ? 'bg-[#C85A17] text-white border-[#C85A17] font-semibold'
                 : 'bg-white text-[#161615] border-stone-300 hover:bg-stone-50'
             }`}
-            title="Aktif mevsim için arsa ve avlu zemininde günlük doğrudan güneşlenme süresi ısı haritası (saat/gün)"
+            title="Arsanın hangi noktalarının gün boyu kaç saat güneş aldığını renkli haritada göster"
           >
             <Flame className="w-3.5 h-3.5" />
-            Güneşlenme (sa)
+            Güneş Alan Yerler
           </button>
 
           <div className="flex items-center bg-white border border-stone-300 divide-x divide-stone-200">
@@ -2328,10 +2328,10 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                   ? 'bg-[#181816] text-white'
                   : 'bg-white text-stone-700 hover:bg-stone-50'
               }`}
-              title="Cephe veya pencere dikte etmeyen yalın soyut mimari maket görünümü"
+              title="Sade beyaz mimari maket görünümü"
             >
               <Layers className="w-3.5 h-3.5" />
-              Soyut Kütle
+              Sade Maket
             </button>
             <button
               type="button"
@@ -2341,9 +2341,9 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                   ? 'bg-[#181816] text-white font-semibold'
                   : 'bg-white text-stone-700 hover:bg-stone-50'
               }`}
-              title="Güneş, kuzey ışığı ve rüzgar/batı tamponu kütle zonları"
+              title="Hangi bloğun güneş, hangisinin rüzgar tamponu olduğunu renklerle gör"
             >
-              Yönelim Zonları
+              Renkli Bölge
             </button>
             <button
               type="button"
@@ -2353,9 +2353,9 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                   ? 'bg-[#181816] text-white font-semibold'
                   : 'bg-white text-stone-700 hover:bg-stone-50'
               }`}
-              title="İsteğe bağlı şematik cephe ve çatı kesiti"
+              title="Pencere ve çatılı şematik görünüm"
             >
-              Şematik
+              Detaylı
             </button>
           </div>
         </div>

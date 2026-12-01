@@ -62,6 +62,7 @@ import {
   computeLiveMassingMetrics,
   computeSeasonalUtciAndAshrae55,
 } from './engine/hygroThermalEngine';
+import { buildPlainTurkishGuide } from './engine/plainTurkishGuide';
 import {
   findNearestOneBuildingStations,
   parseOneBuildingEpwOrZipFile,
@@ -112,14 +113,63 @@ import {
 } from 'lucide-react';
 
 export type StudioDesignMode = 'auto' | 'upload' | 'custom_build';
-export type ReportTabKey = 'overview' | 'studio3d' | 'climate' | 'soil' | 'ts825';
+export type ReportTabKey = 'overview' | 'studio3d' | 'climate' | 'soil_ts825';
 
-const REPORT_TABS: Array<{ key: ReportTabKey; code: string; label: string; shortLabel: string }> = [
-  { key: 'overview', code: '01', label: 'Özet & Oryantasyon', shortLabel: 'Özet' },
-  { key: 'studio3d', code: '02', label: '3D Kütle Stüdyosu', shortLabel: '3D Kütle' },
-  { key: 'climate', code: '03', label: 'İklim, Nem & Givoni', shortLabel: 'İklim' },
-  { key: 'soil', code: '04', label: 'Zemin & Yapısal Kütle', shortLabel: 'Zemin' },
-  { key: 'ts825', code: '05', label: 'TS 825:2024 & Malzeme', shortLabel: 'TS 825' },
+const REPORT_TABS: Array<{
+  key: ReportTabKey;
+  code: string;
+  label: string;
+  subtitle: string;
+  shortLabel: string;
+}> = [
+  {
+    key: 'overview',
+    code: '1',
+    label: 'Özet: Ne Yapmalıyım?',
+    subtitle: '4 basit adımda arsanın cevabı',
+    shortLabel: 'Özet',
+  },
+  {
+    key: 'studio3d',
+    code: '2',
+    label: '3D Bina & Güneş Testi',
+    subtitle: 'Canlı gölge ve şekil denemesi',
+    shortLabel: '3D Bina',
+  },
+  {
+    key: 'climate',
+    code: '3',
+    label: 'Hava, Rüzgar & Konfor',
+    subtitle: 'Yaz/kış sıcaklık, nem ve gölge',
+    shortLabel: 'Hava',
+  },
+  {
+    key: 'soil_ts825',
+    code: '4',
+    label: 'Zemin, Yalıtım & Malzeme',
+    subtitle: 'Eğim, deprem, yalıtım (cm) & taş',
+    shortLabel: 'Zemin',
+  },
+];
+
+const QUICK_BUILDING_CHOICES: Array<{
+  key: BuildingFunctionKey;
+  label: string;
+  hint: string;
+}> = [
+  { key: 'residential', label: 'Konut / Apartman', hint: 'Yaşam ve daireler' },
+  { key: 'villa', label: 'Müstakil Ev / Villa', hint: 'Bahçeli az katlı ev' },
+  { key: 'education', label: 'Okul / Eğitim', hint: 'Derslik ve avlu' },
+  { key: 'office', label: 'Ofis / İş Merkezi', hint: 'Çalışma alanları' },
+  { key: 'religious', label: 'Cami / İbadethane', hint: 'Geniş harim & avlu' },
+  { key: 'healthcare', label: 'Hastane / Klinik', hint: 'Sağlık ve poliklinik' },
+];
+
+const QUICK_AREA_PRESETS = [
+  { m2: 350, label: '350 m² (Küçük)' },
+  { m2: 1500, label: '1.500 m² (Orta)' },
+  { m2: 3800, label: '3.800 m² (Büyük)' },
+  { m2: 8000, label: '8.000 m² (Kampüs)' },
 ];
 
 const DEFAULT_SITE: SiteParameters = {
@@ -224,6 +274,7 @@ export const App: React.FC = () => {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [bundle, setBundle] = useState<VerifiedSiteBundle | null>(null);
   const [isSetupExpanded, setIsSetupExpanded] = useState(true);
+  const [showAdvancedSetup, setShowAdvancedSetup] = useState(false);
   const [activeReportTab, setActiveReportTab] = useState<ReportTabKey>('overview');
   const [showJuryBoard, setShowJuryBoard] = useState(false);
   const [snapshot3DDataUrl, setSnapshot3DDataUrl] = useState<string | null>(null);
@@ -948,9 +999,9 @@ ${summerUtci ? `- **Dış Mekan Yaz UTCI (Açık Güneş vs. Gölgeli Avlu):** A
 
   return (
     <div className="min-h-screen bg-[#F6F5F2] text-[#181816]">
-      {/* ÜST KURUMSAL STÜDYO BARI */}
+      {/* ÜST SADE ÇUBUK */}
       <header className="sticky top-0 z-40 bg-white/95 backdrop-blur border-b border-stone-200">
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 py-3 sm:py-3.5 flex items-center justify-between gap-3">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 py-3 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-8 h-8 sm:w-9 sm:h-9 bg-[#181816] text-white flex items-center justify-center font-mono font-bold text-xs sm:text-sm shrink-0">
               İF
@@ -960,42 +1011,31 @@ ${summerUtci ? `- **Dış Mekan Yaz UTCI (Açık Güneş vs. Gölgeli Avlu):** A
                 İKLİMFORM
               </div>
               <div className="text-[11px] sm:text-xs text-stone-500 truncate">
-                Mimari Çevre Kontrolü, Psikrometrik Nem-Kütle & Erken Evre Oryantasyon Stüdyosu
+                Arsana Göre Akıllı Bina, Güneş &amp; Yalıtım Rehberi
               </div>
             </div>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            <a
-              href={ONEBUILDING_TURKIYE_INDEX_URL}
-              target="_blank"
-              rel="noreferrer"
-              className="hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#FAF9F6] hover:bg-stone-100 border border-stone-300 text-[11px] font-semibold text-stone-800 whitespace-nowrap shrink-0"
-            >
-              <Database className="w-3.5 h-3.5 text-[#C85A17]" />
-              OneBuilding Türkiye (EPW)
-              <ExternalLink className="w-3 h-3 text-stone-500" />
-            </a>
-
             {bundle && (
               <>
                 <button
                   type="button"
                   onClick={handleOpenJuryBoard}
-                  className="px-2.5 sm:px-3 py-2 bg-[#C85A17] hover:bg-amber-800 text-white text-xs font-semibold transition flex items-center gap-1.5 whitespace-nowrap shrink-0"
-                  title="A3 / A4 Jüri Sunum Paftası Önizle ve PDF Kaydet"
+                  className="px-3 py-2 bg-[#C85A17] hover:bg-amber-800 text-white text-xs font-semibold transition flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                  title="Tek sayfalık A3 / A4 sunum paftasını PDF olarak kaydet"
                 >
                   <Printer className="w-3.5 h-3.5" />
                   <span className="sm:hidden">PDF</span>
-                  <span className="hidden sm:inline">Jüri Paftası (PDF)</span>
+                  <span className="hidden sm:inline">Sunum Paftası (PDF)</span>
                 </button>
                 <button
                   onClick={handleDownloadMarkdown}
-                  className="px-2.5 sm:px-3 py-2 bg-[#181816] hover:bg-stone-800 text-white text-xs font-semibold transition flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                  className="px-3 py-2 bg-[#181816] hover:bg-stone-800 text-white text-xs font-semibold transition flex items-center gap-1.5 whitespace-nowrap shrink-0"
                 >
                   <Download className="w-3.5 h-3.5" />
-                  <span className="sm:hidden">.MD</span>
-                  <span className="hidden sm:inline">Etüt Raporu (.MD)</span>
+                  <span className="sm:hidden">İndir</span>
+                  <span className="hidden sm:inline">Rapor İndir</span>
                 </button>
               </>
             )}
@@ -1004,30 +1044,25 @@ ${summerUtci ? `- **Dış Mekan Yaz UTCI (Açık Güneş vs. Gölgeli Avlu):** A
       </header>
 
       <main
-        className={`max-w-5xl mx-auto px-4 sm:px-6 py-5 sm:py-6 space-y-5 ${
+        className={`max-w-5xl mx-auto px-4 sm:px-6 py-5 sm:py-7 space-y-5 ${
           bundle ? 'pb-24 md:pb-12' : ''
         }`}
       >
         {/* =================================================================== */}
-        {/* AKTİF PARSEL & PROGRAM ÖZET ŞERİDİ (Analiz sonrası tek satır temizlik) */}
+        {/* AKTİF ARSA ÖZET ÇUBUĞU (Analiz sonrası tek satır temiz görünüm)     */}
         {/* =================================================================== */}
         {bundle && (
-          <div className="bg-white border-2 border-[#181816] px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="bg-white border border-stone-300 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="min-w-0 space-y-0.5">
-              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] font-mono text-stone-500">
-                <span className="font-bold text-[#15803D]">● AKTİF PARSEL</span>
-                <span>
-                  {bundle.cityProfile.lat.toFixed(5)}°K, {bundle.cityProfile.lng.toFixed(5)}°D
-                </span>
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-stone-500">
+                <span className="font-bold text-[#15803D]">● İncelenen Arsa</span>
                 <span>Rakım {bundle.topography.elevationM} m</span>
-                <span className="font-bold text-[#181816]">
-                  TS 825:2024 · Bölge {bundle.cityProfile.ts825Zone}/6
-                </span>
-                {targetAreaM2 >= 2000 && (
-                  <span className="font-bold text-[#C85A17]">nSEB Zorunlu (≥2.000 m²)</span>
-                )}
+                <span>·</span>
+                <span>Eğim %{bundle.topography.slopePct}</span>
+                <span>·</span>
+                <span>TS 825:2024 ({bundle.cityProfile.ts825Zone}. Bölge)</span>
               </div>
-              <div className="text-sm sm:text-base font-bold text-[#181816] truncate">
+              <div className="text-base sm:text-lg font-bold text-[#181816] truncate">
                 {bundle.shortTitle}{' '}
                 <span className="font-normal text-stone-500 text-xs sm:text-sm">
                   —{' '}
@@ -1037,20 +1072,15 @@ ${summerUtci ? `- **Dış Mekan Yaz UTCI (Açık Güneş vs. Gölgeli Avlu):** A
                   ({targetAreaM2.toLocaleString('tr-TR')} m²)
                 </span>
               </div>
-              {activeEpwBadge && (
-                <div className="text-[11px] font-semibold text-[#166534]">
-                  ✓ Resmi EPW Yüklü: {activeEpwBadge}
-                </div>
-              )}
             </div>
 
             <button
               type="button"
               onClick={() => setIsSetupExpanded((v) => !v)}
-              className="px-3 py-2 border border-stone-300 bg-[#FAF9F6] hover:bg-stone-100 text-xs font-bold text-[#181816] inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
+              className="px-3.5 py-2 border border-stone-300 bg-[#FAF9F6] hover:bg-stone-100 text-xs font-bold text-[#181816] inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
             >
               <MapPin className="w-3.5 h-3.5 text-[#C85A17]" />
-              {isSetupExpanded ? 'Giriş Panelini Gizle' : 'Parseli / Programı Değiştir'}
+              {isSetupExpanded ? 'Kapat' : 'Arsayı / Binayı Değiştir'}
               {isSetupExpanded ? (
                 <ChevronUp className="w-3.5 h-3.5" />
               ) : (
@@ -1061,80 +1091,40 @@ ${summerUtci ? `- **Dış Mekan Yaz UTCI (Açık Güneş vs. Gölgeli Avlu):** A
         )}
 
         {/* =================================================================== */}
-        {/* 1. AKADEMİK ÇERÇEVE VE MİMARİ YAKLAŞIM (Yalnızca ilk açılışta açık)  */}
-        {/* =================================================================== */}
-        {!bundle && (
-        <section className="bg-white border border-stone-200 p-5 sm:p-8 space-y-5">
-          <div className="space-y-2">
-            <div className="font-mono text-[11px] font-bold uppercase tracking-wider text-stone-500">
-              ERKEN EVRE MİMARİ TASARIM DESTEK SİSTEMİ · KONSEPT KÜTLE & ORYANTASYON
-            </div>
-            <h1 className="text-xl sm:text-2xl font-bold text-[#181816] leading-snug">
-              Tasarımı Dikte Etmeden; İklim, Bağıl Nem, Rüzgar ve Zemin Verileriyle Yalın Kütle
-              Oryantasyonu ve Başlangıç Kararları Üretir
-            </h1>
-            <p className="text-sm text-stone-600 leading-relaxed max-w-4xl">
-              Mimari proje sürecinde cephe, pencere veya üslup dayatmaz. Seçtiğiniz parselin{' '}
-              <strong>Climate.OneBuilding.Org (WMO TMYx / EPW)</strong>, <strong>ECMWF ERA5</strong>{' '}
-              ve <strong>Copernicus DEM</strong> verilerini çözümleyerek; kütlelerin hangi açıyla
-              yönlenmesi gerektiğini, bağıl nem ve gece-gündüz sıcaklık farkına göre kütlelerin{' '}
-              <strong>kompakt mı yoksa rüzgar geçirgen mi</strong> kurgulanacağını ve zeminin
-              taşıyabileceği <strong>birim kütle sınırını (kg/m²)</strong> soyut 3D maket üzerinde
-              gösterir.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-5 pt-4 border-t border-stone-200 text-xs">
-            <div className="space-y-1">
-              <span className="font-mono text-xs font-bold text-[#181816]">
-                01 · İKLİM & ONEBUILDING EPW
-              </span>
-              <p className="text-stone-600 leading-relaxed">
-                Tam parsel koordinatını seçin veya doğrudan{' '}
-                <code className="font-mono text-[11px]">climate.onebuilding.org</code> Türkiye
-                arşivinden indirdiğiniz <strong>.EPW / .ZIP</strong> dosyasını yükleyin.
-              </p>
-            </div>
-            <div className="space-y-1">
-              <span className="font-mono text-xs font-bold text-[#181816]">
-                02 · NEM, TERMAL & YAPISAL KÜTLE
-              </span>
-              <p className="text-stone-600 leading-relaxed">
-                Bağıl nem (%), çiğ noktası (°C), yoğuşma riski ve zemin sınıfına göre termal faz
-                gecikmesi, kütle geçirgenliği ve <code className="font-mono">kg/m²</code> sınırını
-                okuyun.
-              </p>
-            </div>
-            <div className="space-y-1">
-              <span className="font-mono text-xs font-bold text-[#181816]">
-                03 · SOYUT KÜTLE & ORYANTASYON
-              </span>
-              <p className="text-stone-600 leading-relaxed">
-                Yalın prizmatik kütlelerin güneş/rüzgar oryantasyon açısını, <code className="font-mono">S/V</code>{' '}
-                kompaktlık oranını ve gölge açıklıklarını 2D pusula ve 3D makette test edin.
-              </p>
-            </div>
-          </div>
-        </section>
-        )}
-
-        {/* =================================================================== */}
-        {/* 2. HASSAS KONUM VE BİNA TASARIM GİRİŞ KUTUSU                         */}
+        {/* SADE 2 ADIMLI GİRİŞ EKRANI (Herkesin 10 Saniyede Anlayacağı Ekran)  */}
         {/* =================================================================== */}
         {(!bundle || isSetupExpanded) && (
         <section
           id="bolum-konum"
-          className="scroll-mt-16 bg-white border border-stone-200 p-4 sm:p-8 space-y-5"
+          className="scroll-mt-16 bg-white border border-stone-200 p-5 sm:p-8 space-y-6"
         >
-          <h2 className="text-base sm:text-lg font-bold text-[#181816]">
-            Çalışacağınız Tam Arsayı ve İstediğiniz Binayı Belirleyin
-          </h2>
+          {!bundle && (
+            <div className="space-y-2 border-b border-stone-200 pb-5">
+              <h1 className="text-xl sm:text-2xl font-bold text-[#181816] leading-snug">
+                Arsanı seç, bu arsaya nasıl bina yapman gerektiğini sade Türkçe ile anlatalım.
+              </h1>
+              <p className="text-sm text-stone-600 leading-relaxed max-w-3xl">
+                Hiçbir teknik bilgiye ihtiyacın yok. Arsanın güneşini, rüzgarını, nemini, eğimini,
+                zeminini ve 2025 yalıtım kurallarını otomatik kontrol edip{' '}
+                <strong>binayı hangi yöne koyman gerektiğini</strong> 3D model üzerinde gösteriyoruz.
+              </p>
+            </div>
+          )}
 
-          {/* Konum Satırı + Canlı Nokta Tamamlama */}
-          <div className="space-y-2">
-            <label className="block text-xs font-bold uppercase tracking-wider text-stone-600">
-              1. Tam Arsa Konumu (Mahalle/Sokak Yazıp Seçin, Uydu Haritasından Pinleyin veya Harita Linki Yapıştırın)
-            </label>
+          {/* ADIM 1: ARSAN NEREDE? */}
+          <div className="space-y-2.5">
+            <div className="flex items-center gap-2">
+              <span className="w-6 h-6 bg-[#181816] text-white font-mono text-xs font-bold flex items-center justify-center shrink-0">
+                1
+              </span>
+              <label className="text-sm sm:text-base font-bold text-[#181816]">
+                Arsan nerede?
+              </label>
+              <span className="text-xs text-stone-500 hidden sm:inline">
+                (İlçe/mahalle yaz, haritadan işaretle veya aşağıdan hızlı seç)
+              </span>
+            </div>
+
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -1153,11 +1143,11 @@ ${summerUtci ? `- **Dış Mekan Yaz UTCI (Açık Güneş vs. Gölgeli Avlu):** A
                     setLockedLocation(null);
                     setShowSuggestions(true);
                   }}
-                  placeholder="Örn: Ragıp Tüzün Yenimahalle, Moda Kadıköy veya Google Maps Pin Linki..."
+                  placeholder="İlçe, mahalle veya sokak yazın (Örn: Moda Kadıköy, Beşiktaş İstanbul)..."
                   className="w-full pl-10 pr-3.5 py-3 bg-[#FAF9F6] border border-stone-300 text-sm focus:outline-none focus:bg-white focus:border-[#181816]"
                 />
 
-                {/* Canlı Tam Konum Önerileri (Yanlış Yeri Seçmeyi Önler) */}
+                {/* Canlı Tam Konum Önerileri */}
                 {showSuggestions && suggestions.length > 0 && (
                   <div className="absolute left-0 right-0 top-full mt-1 bg-white border-2 border-[#181816] shadow-lg z-30 max-h-64 overflow-y-auto divide-y divide-stone-100">
                     {suggestions.map((item) => (
@@ -1186,14 +1176,9 @@ ${summerUtci ? `- **Dış Mekan Yaz UTCI (Açık Güneş vs. Gölgeli Avlu):** A
                             {item.displayAddress}
                           </div>
                         </div>
-                        <div className="text-right shrink-0">
-                          <span className="text-[10px] font-semibold uppercase px-1.5 py-0.5 bg-stone-100 border border-stone-200 text-stone-700 block">
-                            {item.categoryLabel}
-                          </span>
-                          <span className="font-mono text-[10px] text-stone-500">
-                            {item.lat.toFixed(4)}°, {item.lng.toFixed(4)}°
-                          </span>
-                        </div>
+                        <span className="text-[10px] font-semibold uppercase px-1.5 py-0.5 bg-stone-100 border border-stone-200 text-stone-700 shrink-0">
+                          {item.categoryLabel}
+                        </span>
                       </button>
                     ))}
                   </div>
@@ -1212,7 +1197,7 @@ ${summerUtci ? `- **Dış Mekan Yaz UTCI (Açık Güneş vs. Gölgeli Avlu):** A
                   ) : (
                     <LocateFixed className="w-4 h-4 text-[#C85A17]" />
                   )}
-                  GPS Konumum
+                  Konumum
                 </button>
 
                 <button
@@ -1221,25 +1206,18 @@ ${summerUtci ? `- **Dış Mekan Yaz UTCI (Açık Güneş vs. Gölgeli Avlu):** A
                   className="px-3.5 py-3 border border-stone-300 bg-white hover:bg-stone-50 text-xs font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap"
                 >
                   <MapPin className="w-4 h-4 text-[#C85A17]" />
-                  <span className="sm:hidden">{showMapSelector ? 'Kapat' : 'Harita Seç'}</span>
-                  <span className="hidden sm:inline">
-                    {showMapSelector ? 'Uydu Haritasını Kapat' : 'Uydu Haritasından Tam Arsa Seç'}
-                  </span>
+                  {showMapSelector ? 'Haritayı Kapat' : 'Haritadan İşaretle'}
                 </button>
               </div>
             </form>
 
-            {/* Kilitlenen Tam Koordinat Teyit Satırı */}
+            {/* Kilitlenen Tam Konum Teyit Satırı */}
             {lockedLocation && (
               <div className="bg-[#F2FBF5] border border-[#BBF7D0] px-3 py-2 text-xs text-[#166534] flex flex-wrap items-center justify-between gap-2">
                 <span className="flex items-center gap-1.5">
                   <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
                   <span>
-                    <strong>Tam Konum Kilitlendi:</strong> {lockedLocation.shortTitle} (
-                    <span className="font-mono">
-                      {lockedLocation.lat.toFixed(5)}°K, {lockedLocation.lng.toFixed(5)}°D
-                    </span>
-                    )
+                    <strong>Arsa seçildi:</strong> {lockedLocation.shortTitle}
                   </span>
                 </span>
                 <button
@@ -1247,14 +1225,14 @@ ${summerUtci ? `- **Dış Mekan Yaz UTCI (Açık Güneş vs. Gölgeli Avlu):** A
                   onClick={() => setShowMapSelector(true)}
                   className="underline font-semibold whitespace-nowrap"
                 >
-                  Uydu Görünümünde İncele / Pini Kaydır
+                  Haritada gör / değiştir
                 </button>
               </div>
             )}
 
-            {/* Hızlı Örnek Konumlar */}
-            <div className="flex flex-wrap items-center gap-1.5 pt-1">
-              <span className="text-xs text-stone-500 mr-1">Hızlı dene:</span>
+            {/* Hızlı Örnek Şehirler (Tek Tıkla Anında Analiz) */}
+            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+              <span className="text-xs text-stone-500 mr-1">Örnek bir yerle hemen dene:</span>
               {QUICK_EXAMPLES.map((ex) => (
                 <button
                   key={ex.label}
@@ -1264,7 +1242,7 @@ ${summerUtci ? `- **Dış Mekan Yaz UTCI (Açık Güneş vs. Gölgeli Avlu):** A
                     setLocationText(ex.query);
                     runFullAnalysis(ex.query);
                   }}
-                  className="px-2.5 py-1 text-xs bg-[#F5F4F0] hover:bg-stone-200 text-stone-700 border border-stone-200 transition"
+                  className="px-2.5 py-1.5 text-xs bg-[#FAF9F6] hover:bg-stone-200 text-stone-800 border border-stone-300 font-medium transition"
                 >
                   {ex.label}
                 </button>
@@ -1272,7 +1250,7 @@ ${summerUtci ? `- **Dış Mekan Yaz UTCI (Açık Güneş vs. Gölgeli Avlu):** A
             </div>
           </div>
 
-          {/* İnteraktif Uydu & Sokak Harita Seçici */}
+          {/* İnteraktif Uydu Harita Seçici */}
           {showMapSelector && (
             <div className="space-y-2 pt-1">
               <SiteMapPicker
@@ -1292,22 +1270,27 @@ ${summerUtci ? `- **Dış Mekan Yaz UTCI (Açık Güneş vs. Gölgeli Avlu):** A
                 }}
                 className="w-full py-2.5 bg-stone-800 hover:bg-black text-white text-xs font-semibold transition"
               >
-                Seçilen Tam Parsel Noktasını ({pickerCoord.lat.toFixed(5)}°K,{' '}
-                {pickerCoord.lng.toFixed(5)}°D) Analiz Et
+                İşaretlediğim Bu Arsayı İncele →
               </button>
             </div>
           )}
 
-          {/* Bina Fonksiyonu ve Metrekare */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-stone-100">
-            <div className="space-y-2">
-              <label className="block text-xs font-bold uppercase tracking-wider text-stone-600 mb-1.5">
-                2. Program Fonksiyonu (Yalnızca Mekan Oranı ve Ölçek Referansı İçin)
-              </label>
+          {/* ADIM 2: NE YAPACAKSIN & KAÇ m²? */}
+          <div className="space-y-4 pt-5 border-t border-stone-200">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="w-6 h-6 bg-[#181816] text-white font-mono text-xs font-bold flex items-center justify-center shrink-0">
+                  2
+                </span>
+                <label className="text-sm sm:text-base font-bold text-[#181816]">
+                  Bu arsaya ne yapacaksın?
+                </label>
+              </div>
               <select
                 value={funcKey}
                 onChange={(e) => handleSelectFunction(e.target.value as BuildingFunctionKey)}
-                className="w-full bg-[#FAF9F6] border border-stone-300 px-3.5 py-2.5 text-sm font-medium focus:outline-none focus:border-[#181816]"
+                aria-label="Tüm bina türleri"
+                className="bg-[#FAF9F6] border border-stone-300 px-3 py-1.5 text-xs font-semibold text-stone-700 focus:outline-none focus:border-[#181816]"
               >
                 {BUILDING_FUNCTION_GROUPS.map((grp) => (
                   <optgroup key={grp.category} label={grp.category}>
@@ -1319,25 +1302,69 @@ ${summerUtci ? `- **Dış Mekan Yaz UTCI (Açık Güneş vs. Gölgeli Avlu):** A
                   </optgroup>
                 ))}
               </select>
-
-              {funcKey === 'custom' && (
-                <input
-                  type="text"
-                  value={customFuncTitle}
-                  onChange={(e) => setCustomFuncTitle(e.target.value)}
-                  placeholder="Proje konunuzu yazın (Örn: Arkeopark Ziyaretçi Merkezi, İtfaiye Binası)..."
-                  className="w-full bg-white border border-stone-400 px-3.5 py-2 text-sm focus:outline-none focus:border-[#181816]"
-                />
-              )}
             </div>
 
-            <div>
-              <label className="flex justify-between text-xs font-bold uppercase tracking-wider text-stone-600 mb-1.5">
-                <span>Toplam İnşaat Alanı (m²)</span>
-                <span className="font-mono text-[#181816]">
-                  {targetAreaM2.toLocaleString('tr-TR')} m²
+            {/* 6 Popüler Bina Kartı (Anında Seçim) */}
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              {QUICK_BUILDING_CHOICES.map((ch) => {
+                const selected = funcKey === ch.key;
+                return (
+                  <button
+                    key={ch.key}
+                    type="button"
+                    onClick={() => handleSelectFunction(ch.key)}
+                    className={`p-3 text-left border transition ${
+                      selected
+                        ? 'bg-[#181816] text-white border-[#181816]'
+                        : 'bg-[#FAF9F6] text-[#181816] border-stone-300 hover:border-[#181816]'
+                    }`}
+                  >
+                    <div className="text-xs sm:text-sm font-bold">{ch.label}</div>
+                    <div
+                      className={`text-[11px] mt-0.5 ${
+                        selected ? 'text-stone-300' : 'text-stone-500'
+                      }`}
+                    >
+                      {ch.hint}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {funcKey === 'custom' && (
+              <input
+                type="text"
+                value={customFuncTitle}
+                onChange={(e) => setCustomFuncTitle(e.target.value)}
+                placeholder="Yapmak istediğin binayı yaz (Örn: Kültür Merkezi, Kütüphane, Kafe)..."
+                className="w-full bg-white border border-stone-400 px-3.5 py-2.5 text-sm focus:outline-none focus:border-[#181816]"
+              />
+            )}
+
+            {/* Sade Büyüklük (m²) Seçici */}
+            <div className="bg-[#FAF9F6] border border-stone-200 p-4 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs sm:text-sm font-bold text-[#181816]">
+                  Bina toplam kaç metrekare (m²) olacak?
                 </span>
-              </label>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {QUICK_AREA_PRESETS.map((p) => (
+                    <button
+                      key={p.m2}
+                      type="button"
+                      onClick={() => setTargetAreaM2(p.m2)}
+                      className={`px-2 py-1 text-[11px] font-semibold border transition ${
+                        targetAreaM2 === p.m2
+                          ? 'bg-[#181816] text-white border-[#181816]'
+                          : 'bg-white text-stone-700 border-stone-300 hover:border-[#181816]'
+                      }`}
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
               <div className="flex items-center gap-3">
                 <input
                   type="range"
@@ -1348,192 +1375,185 @@ ${summerUtci ? `- **Dış Mekan Yaz UTCI (Açık Güneş vs. Gölgeli Avlu):** A
                   onChange={(e) => setTargetAreaM2(Number(e.target.value))}
                   className="flex-1"
                 />
-                <input
-                  type="number"
-                  min={120}
-                  max={50000}
-                  step={50}
-                  value={targetAreaM2}
-                  onChange={(e) =>
-                    setTargetAreaM2(Math.max(120, Number(e.target.value) || 1000))
-                  }
-                  className="w-24 bg-[#FAF9F6] border border-stone-300 px-2.5 py-2 text-sm font-semibold text-right"
-                />
-              </div>
-              <p className="text-[11px] text-stone-500 mt-1">
-                Seçilen yapı türüne göre ortalama ölçek otomatik ayarlanır; dilediğiniz gibi
-                değiştirebilirsiniz.
-              </p>
-            </div>
-          </div>
-
-          {/* 3. YALIN KÜTLE ŞEMASI VE ORYANTASYON KOMUTU (PROMPT) */}
-          <div className="bg-[#FAF9F6] border border-stone-300 p-4 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <label className="text-xs font-bold uppercase tracking-wider text-[#181816] flex items-center gap-1.5">
-                <Sliders className="w-3.5 h-3.5 text-[#C85A17]" />
-                3. Kütlesel Başlangıç Şeması ve Oryantasyon Komutu (İsteğe Bağlı — Soyut Kütle Üretir)
-              </label>
-              {userBuildingPrompt.trim() !== '' && (
-                <button
-                  type="button"
-                  onClick={() => setUserBuildingPrompt('')}
-                  className="text-[11px] text-stone-600 hover:text-stone-900 underline"
-                >
-                  İklim Otomatik Kütlesine Dön
-                </button>
-              )}
-            </div>
-
-            {activePresets.length > 0 && (
-              <div className="flex flex-wrap gap-1.5">
-                {activePresets.map((preset) => {
-                  const isActive = userBuildingPrompt.trim() === preset.promptText.trim();
-                  return (
-                    <button
-                      key={preset.id}
-                      type="button"
-                      onClick={() => setUserBuildingPrompt(preset.promptText)}
-                      className={`px-2.5 py-1.5 text-xs font-semibold border transition ${
-                        isActive
-                          ? 'bg-[#181816] text-white border-[#181816]'
-                          : 'bg-white text-stone-700 border-stone-300 hover:border-[#181816]'
-                      }`}
-                    >
-                      {preset.label}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-
-            <input
-              type="text"
-              value={userBuildingPrompt}
-              onChange={(e) => setUserBuildingPrompt(e.target.value)}
-              placeholder={promptPlaceholder}
-              className="w-full bg-white border border-stone-300 px-3.5 py-2.5 text-xs sm:text-sm focus:outline-none focus:border-[#181816]"
-            />
-
-            <p className="text-[11px] text-stone-600 leading-relaxed">
-              Tüm harf ve geometrik kütle şemalarını (<em>M, W, E, F, C, L, U, H, T, Z, S, N, V, Y, X, A, K, O tipi; üçgen, hilal/yay, dairesel halka, köprülü portal, ziggurat, 3 paralel blok, 4 ayrık kütle, baza + kule</em>), kat kademesini (<em>Z+3 kat, güneye alçalan, kuzeyde 5 güneyde 2 kat, pilotis, 2 bodrum</em>) ve yönelimi (<em>güneydoğuya 20°, kuzey-güney eksen, rüzgara paralel, 28x12m</em>) doğrudan yazabilirsiniz.
-            </p>
-          </div>
-
-          {/* 4. RESMİ CLIMATE.ONEBUILDING.ORG (TMYx / .EPW) ENTEGRASYONU & PROJE YÜKLEME */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-            <div className="border border-stone-300 bg-[#FAF9F6] p-3.5 space-y-2">
-              <div className="font-bold text-[#181816] flex items-center justify-between gap-2">
-                <span className="flex items-center gap-1.5">
-                  <Database className="w-4 h-4 text-[#C85A17]" />
-                  Resmi Climate.OneBuilding.Org (Türkiye TMYx / EPW)
-                </span>
-                <a
-                  href={ONEBUILDING_TURKIYE_INDEX_URL}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="text-[11px] font-semibold text-[#C85A17] underline inline-flex items-center gap-0.5 whitespace-nowrap"
-                >
-                  Türkiye İstasyon Arşivi <ExternalLink className="w-3 h-3" />
-                </a>
-              </div>
-              {activeEpwBadge ? (
-                <div className="bg-[#F2FBF5] border border-[#BBF7D0] px-2.5 py-1.5 text-[#166534] font-semibold">
-                  ✓ Aktif Yüklü EPW: {activeEpwBadge}
+                <div className="flex items-center gap-1 shrink-0">
+                  <input
+                    type="number"
+                    min={120}
+                    max={50000}
+                    step={50}
+                    value={targetAreaM2}
+                    onChange={(e) =>
+                      setTargetAreaM2(Math.max(120, Number(e.target.value) || 1000))
+                    }
+                    className="w-24 bg-white border border-stone-300 px-2.5 py-1.5 text-sm font-bold text-right"
+                  />
+                  <span className="text-xs font-semibold text-stone-600">m²</span>
                 </div>
+              </div>
+            </div>
+          </div>
+
+          {/* İSTEĞE BAĞLI GELİŞMİŞ SEÇENEKLER (İlk ekranda kapalı — sade deneyim!) */}
+          <div className="border border-stone-200 bg-[#FAF9F6]">
+            <button
+              type="button"
+              onClick={() => setShowAdvancedSetup((v) => !v)}
+              className="w-full px-4 py-3 flex items-center justify-between text-left text-xs font-semibold text-stone-700 hover:bg-stone-100 transition"
+            >
+              <span className="flex items-center gap-2">
+                <Sliders className="w-3.5 h-3.5 text-[#C85A17]" />
+                <span>
+                  İsteğe Bağlı: Kendi Çizimini Yükle (.PDF / .DXF / 3D), Özel Bina Tarif Et veya
+                  .EPW İklim Dosyası Kullan
+                </span>
+              </span>
+              {showAdvancedSetup ? (
+                <ChevronUp className="w-4 h-4 shrink-0" />
               ) : (
-                <p className="text-stone-600 leading-relaxed">
-                  {previewNearestStation ? (
-                    <>
-                      En yakın resmi WMO istasyonu:{' '}
-                      <strong>
-                        {previewNearestStation.station.name} (WMO #{previewNearestStation.station.wmo})
-                      </strong>{' '}
-                      — ASHRAE {previewNearestStation.station.ashraeZone}. İsterseniz istasyonun{' '}
+                <ChevronDown className="w-4 h-4 shrink-0" />
+              )}
+            </button>
+
+            {showAdvancedSetup && (
+              <div className="p-4 pt-2 border-t border-stone-200 space-y-4">
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label className="text-xs font-bold text-[#181816]">
+                      Özel bina şekli tarif etmek ister misin? (Örn: &ldquo;L tipi bina&rdquo;, &ldquo;3 blok&rdquo;)
+                    </label>
+                    {userBuildingPrompt.trim() !== '' && (
+                      <button
+                        type="button"
+                        onClick={() => setUserBuildingPrompt('')}
+                        className="text-[11px] text-stone-600 hover:text-stone-900 underline"
+                      >
+                        Temizle
+                      </button>
+                    )}
+                  </div>
+
+                  {activePresets.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {activePresets.slice(0, 5).map((preset) => {
+                        const isActive = userBuildingPrompt.trim() === preset.promptText.trim();
+                        return (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            onClick={() => setUserBuildingPrompt(preset.promptText)}
+                            className={`px-2.5 py-1 text-xs font-semibold border transition ${
+                              isActive
+                                ? 'bg-[#181816] text-white border-[#181816]'
+                                : 'bg-white text-stone-700 border-stone-300 hover:border-[#181816]'
+                            }`}
+                          >
+                            {preset.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  <input
+                    type="text"
+                    value={userBuildingPrompt}
+                    onChange={(e) => setUserBuildingPrompt(e.target.value)}
+                    placeholder={promptPlaceholder}
+                    className="w-full bg-white border border-stone-300 px-3.5 py-2 text-xs sm:text-sm focus:outline-none focus:border-[#181816]"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                  <div className="border border-stone-300 bg-white p-3 space-y-2">
+                    <div className="font-bold text-[#181816] flex items-center justify-between gap-2">
+                      <span className="flex items-center gap-1.5">
+                        <Database className="w-3.5 h-3.5 text-[#C85A17]" />
+                        Mimarlar İçin: Resmi .EPW / .ZIP İklim Dosyası
+                      </span>
                       <a
-                        href={previewNearestStation.station.zipUrl}
+                        href={ONEBUILDING_TURKIYE_INDEX_URL}
                         target="_blank"
                         rel="noreferrer"
-                        className="underline font-semibold text-[#181816]"
+                        className="text-[11px] font-semibold text-[#C85A17] underline inline-flex items-center gap-0.5 whitespace-nowrap"
                       >
-                        TMYx.2009-2023.zip
-                      </a>{' '}
-                      dosyasını indirip aşağıdan doğrudan simülasyona yükleyebilirsiniz.
-                    </>
-                  ) : (
-                    'Climate.OneBuilding.Org üzerinden indirilen 8.760 saatlik .EPW veya TMYx .ZIP iklim arşivini doğrudan yükleyebilirsiniz.'
-                  )}
-                </p>
-              )}
-              <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                <label className="px-3 py-1.5 bg-[#181816] hover:bg-stone-800 text-white font-semibold cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap">
-                  <FileUp className="w-3.5 h-3.5" />
-                  {epwLoading ? 'EPW Çözümleniyor...' : '.EPW veya OneBuilding .ZIP Yükle'}
-                  <input
-                    type="file"
-                    accept=".epw,.zip"
-                    className="hidden"
-                    onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      if (f) handleEpwFileUpload(f);
-                      e.target.value = '';
-                    }}
-                  />
-                </label>
-              </div>
-            </div>
+                        OneBuilding <ExternalLink className="w-3 h-3" />
+                      </a>
+                    </div>
+                    {activeEpwBadge ? (
+                      <div className="bg-[#F2FBF5] border border-[#BBF7D0] px-2.5 py-1.5 text-[#166534] font-semibold">
+                        ✓ Yüklü: {activeEpwBadge}
+                      </div>
+                    ) : (
+                      <p className="text-stone-600">
+                        {previewNearestStation
+                          ? `En yakın istasyon: ${previewNearestStation.station.name} (WMO #${previewNearestStation.station.wmo}).`
+                          : 'Climate.OneBuilding.Org .EPW / .ZIP dosyanız varsa yükleyebilirsiniz.'}
+                      </p>
+                    )}
+                    <label className="px-3 py-1.5 bg-[#181816] hover:bg-stone-800 text-white font-semibold cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap">
+                      <FileUp className="w-3.5 h-3.5" />
+                      {epwLoading ? 'Okunuyor...' : '.EPW / .ZIP Yükle'}
+                      <input
+                        type="file"
+                        accept=".epw,.zip"
+                        className="hidden"
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          if (f) handleEpwFileUpload(f);
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
+                  </div>
 
-            <div
-              onDragOver={(e) => e.preventDefault()}
-              onDrop={(e) => {
-                e.preventDefault();
-                const f = e.dataTransfer.files?.[0];
-                if (f) handleProjectFileDrop(f);
-              }}
-              className="border border-dashed border-stone-400 bg-white p-3.5 flex flex-col justify-between gap-2"
-            >
-              <div className="space-y-1">
-                <div className="font-bold text-[#181816] flex items-center gap-1.5">
-                  <FileUp className="w-4 h-4 text-[#C85A17]" />
-                  Vaziyet Paftası / CAD / 3D Kütle Dosyası veya Serbest Çizim
-                </div>
-                <div className="text-stone-600 leading-relaxed">
-                  {planUnderlay
-                    ? `✓ Yüklü Plan/Pafta: ${planUnderlay.fileName}`
-                    : imported3DModel
-                      ? `✓ Yüklü 3D Model: ${imported3DModel.fileName}`
-                      : 'PDF vaziyet paftası (.pdf), AutoCAD (.dxf) veya Rhino/SketchUp 3D kütlesini (.obj, .glb, .stl) sürükleyebilir ya da kareli arsada kendiniz çizebilirsiniz.'}
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                <label className="px-3 py-1.5 bg-[#FAF9F6] hover:bg-stone-100 border border-stone-300 font-semibold cursor-pointer whitespace-nowrap">
-                  {importLoading ? 'Okunuyor...' : 'Pafta / CAD / 3D Seç'}
-                  <input
-                    type="file"
-                    accept=".pdf,.dxf,.glb,.gltf,.obj,.fbx,.dae,.stl,.ply,.png,.jpg,.jpeg,.webp,.svg,.json,.epw"
-                    className="hidden"
-                    onChange={(e) => {
-                      const f = e.target.files?.[0];
+                  <div
+                    onDragOver={(e) => e.preventDefault()}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      const f = e.dataTransfer.files?.[0];
                       if (f) handleProjectFileDrop(f);
-                      e.target.value = '';
                     }}
-                  />
-                </label>
-
-                <button
-                  type="button"
-                  onClick={() => setStudioMode('custom_build')}
-                  className={`px-3 py-1.5 border font-semibold whitespace-nowrap flex items-center gap-1 ${
-                    studioMode === 'custom_build'
-                      ? 'bg-[#181816] text-white border-[#181816]'
-                      : 'bg-white hover:bg-stone-50 text-[#181816] border-stone-300'
-                  }`}
-                >
-                  <PenTool className="w-3.5 h-3.5 text-[#C85A17]" /> Kendim Çizeceğim
-                </button>
+                    className="border border-dashed border-stone-400 bg-white p-3 flex flex-col justify-between gap-2"
+                  >
+                    <div className="space-y-1">
+                      <div className="font-bold text-[#181816] flex items-center gap-1.5">
+                        <FileUp className="w-3.5 h-3.5 text-[#C85A17]" />
+                        Kendi Plan / CAD / 3D Dosyanı Yükle
+                      </div>
+                      <div className="text-stone-600">
+                        {planUnderlay
+                          ? `✓ Yüklü: ${planUnderlay.fileName}`
+                          : imported3DModel
+                            ? `✓ Yüklü: ${imported3DModel.fileName}`
+                            : '.PDF, .DXF, .OBJ, .GLB veya plan görseli sürükle ya da elle çiz.'}
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="px-3 py-1.5 bg-[#FAF9F6] hover:bg-stone-100 border border-stone-300 font-semibold cursor-pointer whitespace-nowrap">
+                        {importLoading ? 'Okunuyor...' : 'Dosya Seç'}
+                        <input
+                          type="file"
+                          accept=".pdf,.dxf,.glb,.gltf,.obj,.fbx,.dae,.stl,.ply,.png,.jpg,.jpeg,.webp,.svg,.json,.epw"
+                          className="hidden"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (f) handleProjectFileDrop(f);
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => setStudioMode('custom_build')}
+                        className="px-3 py-1.5 bg-white hover:bg-stone-50 border border-stone-300 font-semibold whitespace-nowrap inline-flex items-center gap-1"
+                      >
+                        <PenTool className="w-3.5 h-3.5 text-[#C85A17]" /> Kendim Çizeceğim
+                      </button>
+                    </div>
+                  </div>
+                </div>
               </div>
-            </div>
+            )}
           </div>
 
           {(errorMsg || importError) && (
@@ -1542,36 +1562,36 @@ ${summerUtci ? `- **Dış Mekan Yaz UTCI (Açık Güneş vs. Gölgeli Avlu):** A
             </div>
           )}
 
-          {/* Ana Analiz Butonu */}
+          {/* ANA BAŞLATMA BUTONU */}
           <button
             type="button"
             disabled={loading}
             onClick={() => runFullAnalysis()}
-            className="w-full py-3.5 bg-[#181816] hover:bg-stone-800 disabled:opacity-60 text-white text-sm font-bold transition flex items-center justify-center gap-2"
+            className="w-full py-4 bg-[#C85A17] hover:bg-amber-800 disabled:opacity-60 text-white text-sm sm:text-base font-bold transition flex items-center justify-center gap-2"
           >
             {loading ? (
               <>
                 <Loader2 className="w-4 h-4 animate-spin" />
-                Tam Arsa Koordinatı İçin Uydu, ERA5 İklim ve Zemin Verileri Sorgulanıyor...
+                Arsanın güneşi, rüzgarı, nemi ve zemini kontrol ediliyor...
               </>
             ) : (
-              'Gerçek Verilerle Araziyi Analiz Et ve 3D Sahneyi Aç'
+              'Arsayı İncele ve Bana Anlat →'
             )}
           </button>
         </section>
         )}
 
         {/* =================================================================== */}
-        {/* 5 SEKMELİ STÜDYO ÇALIŞMA ALANI GEZİNTİ ÇUBUĞU (CBE Clima / Forma)   */}
+        {/* 4 SADE VE ANLAŞILIR SEKME ÇUBUĞU                                    */}
         {/* =================================================================== */}
         {bundle && recommendations.length > 0 && assemblySummary && (
           <>
             <div
               role="tablist"
-              aria-label="Analiz çalışma alanı sekmeleri"
+              aria-label="Analiz bölümleri"
               className="sticky top-[57px] sm:top-[61px] z-30 bg-[#F6F5F2]/95 backdrop-blur py-1 -mx-4 px-4 sm:mx-0 sm:px-0"
             >
-              <div className="flex items-stretch overflow-x-auto bg-white border border-stone-300 divide-x divide-stone-200">
+              <div className="grid grid-cols-2 sm:grid-cols-4 bg-white border border-stone-300 divide-x divide-y sm:divide-y-0 divide-stone-200">
                 {REPORT_TABS.map((tab) => {
                   const isActive = activeReportTab === tab.key;
                   return (
@@ -1581,20 +1601,29 @@ ${summerUtci ? `- **Dış Mekan Yaz UTCI (Açık Güneş vs. Gölgeli Avlu):** A
                       type="button"
                       aria-selected={isActive}
                       onClick={() => switchReportTab(tab.key)}
-                      className={`flex-1 min-w-[132px] px-3 py-2.5 text-left transition whitespace-nowrap ${
+                      className={`px-3.5 py-3 text-left transition ${
                         isActive
                           ? 'bg-[#181816] text-white'
-                          : 'bg-white text-stone-700 hover:bg-[#FAF9F6]'
+                          : 'bg-white text-stone-800 hover:bg-[#FAF9F6]'
                       }`}
                     >
+                      <div className="flex items-center gap-1.5">
+                        <span
+                          className={`w-5 h-5 font-mono text-[11px] font-bold flex items-center justify-center shrink-0 ${
+                            isActive ? 'bg-[#C85A17] text-white' : 'bg-stone-200 text-stone-700'
+                          }`}
+                        >
+                          {tab.code}
+                        </span>
+                        <span className="text-xs sm:text-sm font-bold truncate">{tab.label}</span>
+                      </div>
                       <span
-                        className={`font-mono text-[10px] font-bold block ${
-                          isActive ? 'text-[#F59E0B]' : 'text-stone-400'
+                        className={`text-[11px] block mt-0.5 pl-6 truncate ${
+                          isActive ? 'text-stone-300' : 'text-stone-500'
                         }`}
                       >
-                        {tab.code}
+                        {tab.subtitle}
                       </span>
-                      <span className="text-xs font-bold block mt-0.5">{tab.label}</span>
                     </button>
                   );
                 })}
@@ -1683,20 +1712,19 @@ ${summerUtci ? `- **Dış Mekan Yaz UTCI (Açık Güneş vs. Gölgeli Avlu):** A
         )}
       </main>
 
-      {/* MOBİL HIZLI ERİŞİM ALT ÇUBUĞU (Telefonlar için 5 Sekme Tek Parmak Geçişi) */}
+      {/* MOBİL HIZLI ERİŞİM ALT ÇUBUĞU (Telefonlar için 4 Sade Sekme) */}
       {bundle && (
         <nav
           aria-label="Mobil hızlı bölüm menüsü"
           className="fixed bottom-0 inset-x-0 z-40 md:hidden bg-white/95 backdrop-blur border-t border-stone-300 safe-bottom-pad"
         >
-          <div className="grid grid-cols-5 divide-x divide-stone-200 text-[11px] font-bold text-[#181816]">
+          <div className="grid grid-cols-4 divide-x divide-stone-200 text-[11px] font-bold text-[#181816]">
             {(
               [
                 { key: 'overview', label: 'Özet', Icon: Compass },
-                { key: 'studio3d', label: '3D Kütle', Icon: Box },
-                { key: 'climate', label: 'İklim', Icon: Wind },
-                { key: 'soil', label: 'Zemin', Icon: Mountain },
-                { key: 'ts825', label: 'TS 825', Icon: ShieldCheck },
+                { key: 'studio3d', label: '3D Bina', Icon: Box },
+                { key: 'climate', label: 'Hava', Icon: Wind },
+                { key: 'soil_ts825', label: 'Zemin & Yalıtım', Icon: ShieldCheck },
               ] as const
             ).map(({ key, label, Icon }) => {
               const isAct = activeReportTab === key;
@@ -1710,7 +1738,7 @@ ${summerUtci ? `- **Dış Mekan Yaz UTCI (Açık Güneş vs. Gölgeli Avlu):** A
                   }`}
                 >
                   <Icon className={`w-3.5 h-3.5 ${isAct ? 'text-[#F59E0B]' : 'text-[#C85A17]'}`} />
-                  <span>{label}</span>
+                  <span className="truncate px-1">{label}</span>
                 </button>
               );
             })}
@@ -1893,6 +1921,10 @@ const ReportSections: React.FC<ReportSectionsProps> = ({
   }, [city.lat, city.lng]);
 
   const [showFieldOverride, setShowFieldOverride] = useState(false);
+  const [showAdvancedBlock, setShowAdvancedBlock] = useState(false);
+  const [showRoomProgram, setShowRoomProgram] = useState(false);
+  const [showAcademicClimate, setShowAcademicClimate] = useState(false);
+  const [showTechnicalSoilTs, setShowTechnicalSoilTs] = useState(false);
   const [overrideSoilClass, setOverrideSoilClass] = useState<'AUTO' | 'ZB' | 'ZC' | 'ZD' | 'ZE'>(
     'AUTO'
   );
@@ -1959,11 +1991,36 @@ const ReportSections: React.FC<ReportSectionsProps> = ({
     [city, ce.annualWindRose]
   );
   const utciSeasonal = useMemo(() => computeSeasonalUtciAndAshrae55(city), [city]);
-  const summerUtci = utciSeasonal.find((u) => u.season === 'summer');
   const liveMetrics = useMemo(() => computeLiveMassingMetrics(currentBlocks), [currentBlocks]);
   const nearestObStations = useMemo(
     () => findNearestOneBuildingStations(city.lat, city.lng, 3),
     [city.lat, city.lng]
+  );
+
+  const plainGuide = useMemo(
+    () =>
+      buildPlainTurkishGuide(
+        bundle,
+        hygro,
+        utciSeasonal,
+        assemblySummary,
+        targetAreaM2,
+        effectiveSoilClass,
+        effectiveSlopePct,
+        effectiveMassCalc.recommendedUnitMassKgM2.min,
+        effectiveMassCalc.recommendedUnitMassKgM2.max
+      ),
+    [
+      bundle,
+      hygro,
+      utciSeasonal,
+      assemblySummary,
+      targetAreaM2,
+      effectiveSoilClass,
+      effectiveSlopePct,
+      effectiveMassCalc.recommendedUnitMassKgM2.min,
+      effectiveMassCalc.recommendedUnitMassKgM2.max,
+    ]
   );
 
   const updateActiveBlock = (patch: Partial<MassBlock>) => {
@@ -1974,168 +2031,92 @@ const ReportSections: React.FC<ReportSectionsProps> = ({
   return (
     <div className="space-y-6">
       {/* ===================================================================== */}
-      {/* SEKME 01: YÖNETİCİ ÖZETİ, 2D ORYANTASYON PUSULASI & UYDU HARİTASI     */}
+      {/* SEKME 1: SADE TÜRKÇE ÖZET ("NE YAPMALIYIM?") + PUSULA + HARİTA       */}
       {/* ===================================================================== */}
       {activeReportTab === 'overview' && (
         <>
-          <section className="bg-white border border-stone-200 p-4 sm:p-7 space-y-5">
-            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 border-b border-stone-200 pb-4">
-              <div>
-                <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#15803D]">
-                  <ShieldCheck className="w-4 h-4" /> Doğrulanmış Parsel, İklim, Nem-Kütle ve Oryantasyon Özeti
-                </div>
-                <h2 className="text-xl font-bold text-[#181816] mt-1">{bundle.shortTitle}</h2>
-                <p className="text-xs text-stone-500 mt-0.5">{bundle.displayAddress}</p>
+          <section className="bg-white border border-stone-200 p-5 sm:p-8 space-y-6">
+            {/* TEK CÜMLELİK SADE ÖZET ("HE HE!" KUTUSU) */}
+            <div className="bg-[#FAF9F5] border-l-4 border-[#C85A17] p-4 sm:p-5 space-y-1.5">
+              <div className="text-xs font-bold uppercase tracking-wider text-[#C85A17]">
+                KISACA BU ARSADA NE YAPMALISIN?
               </div>
-              <div className="font-mono text-xs bg-[#F8F8F6] border border-stone-200 px-3 py-2 shrink-0">
-                <div>Enlem: {city.lat.toFixed(5)}°K</div>
-                <div>Boylam: {city.lng.toFixed(5)}°D</div>
-                <div>Rakım: {tp.elevationM} m · Basınç: {hygro.barometricPressureHpa} hPa</div>
-              </div>
+              <p className="text-base sm:text-lg font-bold text-[#181816] leading-snug">
+                {plainGuide.oneSentenceVerdict}
+              </p>
+              <p className="text-xs text-stone-500">
+                {bundle.shortTitle} · {displayProgTitle} ({targetAreaM2.toLocaleString('tr-TR')} m²)
+                için gerçek uydu, hava durumu ve zemin verilerinden çıkarıldı.
+              </p>
             </div>
 
-            {/* 4 Net Özet Gösterge Şeridi */}
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
-              <div className="bg-[#FAF9F6] border border-stone-200 p-3">
-                <span className="text-[10px] font-mono uppercase text-stone-500 block">
-                  01 · Önerilen Ana Cephe
-                </span>
-                <strong className="font-mono text-sm text-[#181816] block mt-0.5">
-                  {hygro.orientation.mainFacadeAzimuthDeg}° Azimut
-                </strong>
-                <span className="text-[11px] text-stone-600 block mt-0.5">
-                  {hygro.orientation.humanSummary}
-                </span>
-              </div>
-              <div className="bg-[#FAF9F6] border border-stone-200 p-3">
-                <span className="text-[10px] font-mono uppercase text-stone-500 block">
-                  02 · Yaz UTCI Gölge Kazancı
-                </span>
-                <strong className="font-mono text-sm text-[#15803D] block mt-0.5">
-                  {summerUtci ? `-${summerUtci.shadeCoolingDeltaC}°C UTCI` : `Yaz RH %${hygro.summerRhPct}`}
-                </strong>
-                <span className="text-[11px] text-stone-600 block mt-0.5">
-                  {summerUtci
-                    ? `Güneş ${summerUtci.sunExposedUtciC}°C → Avlu ${summerUtci.shadedUtciC}°C`
-                    : `Çiğ Noktası ${hygro.summerDewPointC}°C`}
-                </span>
-              </div>
-              <div className="bg-[#FAF9F6] border border-stone-200 p-3">
-                <span className="text-[10px] font-mono uppercase text-stone-500 block">
-                  03 · TS 825:2024 & nSEB
-                </span>
-                <strong className="font-mono text-sm text-[#181816] block mt-0.5">
-                  Bölge {city.ts825Zone}/6 · U_D ≤ {assemblySummary.ts825Spec.uWallMax}
-                </strong>
-                <span className="text-[11px] text-stone-600 block mt-0.5">
-                  {assemblySummary.nsebMandatory
-                    ? 'nSEB Zorunlu (Min. B + ≥%10 Yenilenebilir)'
-                    : `Çatı U_T ≤ ${assemblySummary.ts825Spec.uRoofMax} W/m²K`}
-                </span>
-              </div>
-              <div className="bg-[#FAF9F6] border border-stone-200 p-3">
-                <span className="text-[10px] font-mono uppercase text-stone-500 block">
-                  04 · Yapısal Kütle Sınırı
-                </span>
-                <strong className="font-mono text-sm text-[#C85A17] block mt-0.5">
-                  {effectiveMassCalc.recommendedUnitMassKgM2.min}–{effectiveMassCalc.recommendedUnitMassKgM2.max} kg/m²
-                </strong>
-                <span className="text-[11px] text-stone-600 block mt-0.5">
-                  TBDY 2018 {effectiveSoilClass} · Eğim %{effectiveSlopePct}
-                </span>
-              </div>
-            </div>
-
-            {/* Erken Evre Mimari Başlangıç Özeti (Tasarımı Dikte Etmeyen Kütlesel İlkeler) */}
-            <div className="bg-[#FAF9F5] border border-stone-200 p-4 sm:p-5 space-y-2.5 text-sm leading-relaxed text-stone-800">
-              <div className="font-bold text-[#181816]">
-                Erken Tasarım Evresi İçin Veriye Dayalı Kütlesel Başlangıç Kararları
-              </div>
-              <p>
-                <strong>01 · Kütle Oryantasyonu ve Eksen Doğrultusu:</strong> Güneş yörüngesi, öğleden
-                sonra batı aşırı ısınması ve hakim rüzgar (
-                <strong>
-                  {ce.annualWindRose[0]?.name} %{ce.annualWindRose[0]?.frequencyPct}
-                </strong>
-                ) birlikte değerlendirildiğinde kütle uzun ekseni{' '}
-                <strong>{hygro.orientation.longAxisBearingLabel}</strong> doğrultusuna oturtulmalı; ana
-                cephe <strong>{hygro.orientation.humanSummary}</strong> yönüne bakmalıdır.
-              </p>
-              <p>
-                <strong>02 · Psikrometrik Nem ve Termal Kütle / Geçirgenlik:</strong> Yaz bağıl nemi{' '}
-                <strong>%{hygro.summerRhPct}</strong> (Çiğ noktası{' '}
-                <strong>{hygro.summerDewPointC}°C</strong>, Gece-gündüz ΔT{' '}
-                <strong>{hygro.summerDiurnalRangeC}°C</strong>) ve kış bağıl nemi{' '}
-                <strong>%{hygro.winterRhPct}</strong> düzeyindedir. Bu higrotermal rejimde{' '}
-                <strong>{hygro.thermalMassStrategyTitle}</strong> ve{' '}
-                <strong>{hygro.recommendedPorosityLabel}</strong> başlangıç stratejisi önerilir.
-              </p>
-              <p>
-                <strong>03 · Topografya ve Yapısal Kütle Sınırı (kg/m²):</strong> Parsel{' '}
-                <strong>{tp.flatnessVerdict}</strong> karakterinde ve{' '}
-                <strong>
-                  {sm.soilTypeTitle} (TBDY 2018 {effectiveSoilClass})
-                </strong>{' '}
-                zemindedir. Sismik atalet kuvvetlerini sınırlamak için birim yapısal kütle{' '}
-                <strong>
-                  {effectiveMassCalc.recommendedUnitMassKgM2.min}–
-                  {effectiveMassCalc.recommendedUnitMassKgM2.max} kg/m²
-                </strong>{' '}
-                ({targetAreaM2.toLocaleString('tr-TR')} m² ölçekte toplam{' '}
-                <strong>
-                  {minBuildingTons.toLocaleString('tr-TR')}–{maxBuildingTons.toLocaleString('tr-TR')} ton
-                </strong>
-                ) aralığında tutulmalıdır.
-              </p>
-              {nearestObStations[0] && (
-                <p className="text-xs text-stone-600 pt-1.5 border-t border-stone-200">
-                  <strong>04 · Resmi Meteoroloji Referansı (Climate.OneBuilding.Org):</strong> Parsele en
-                  yakın uluslararası TMYx istasyonu{' '}
-                  <strong>
-                    {nearestObStations[0].station.name} (WMO #{nearestObStations[0].station.wmo},{' '}
-                    {nearestObStations[0].distanceKm} km, ASHRAE {nearestObStations[0].station.ashraeZone})
-                  </strong>{' '}
-                  —{' '}
-                  <a
-                    href={nearestObStations[0].station.zipUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-[#C85A17] font-semibold underline"
+            {/* 4 BÜYÜK SADE TÜRKÇE KARAR KARTI */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {plainGuide.cards.map((card) => {
+                const topBorder =
+                  card.accent === 'orange'
+                    ? 'border-t-[#C85A17]'
+                    : card.accent === 'blue'
+                      ? 'border-t-sky-600'
+                      : card.accent === 'green'
+                        ? 'border-t-[#15803D]'
+                        : 'border-t-[#181816]';
+                return (
+                  <div
+                    key={card.stepNo}
+                    className={`bg-white border border-stone-200 border-t-4 ${topBorder} p-4 sm:p-5 flex flex-col justify-between gap-3`}
                   >
-                    TMYx.2009-2023.zip İndir
-                  </a>
-                  .
-                </p>
-              )}
+                    <div className="space-y-2">
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-xs font-bold text-stone-400">
+                          {card.stepNo}
+                        </span>
+                        <span className="text-xs font-bold uppercase tracking-wide text-stone-500">
+                          {card.question}
+                        </span>
+                      </div>
+                      <h3 className="text-base font-bold text-[#181816] leading-snug">
+                        {card.shortAnswer}
+                      </h3>
+                      <p className="text-xs sm:text-sm text-stone-600 leading-relaxed">
+                        <strong className="text-stone-800">Neden?</strong> {card.whySimple}
+                      </p>
+                    </div>
+                    <div className="pt-2.5 border-t border-stone-100 font-mono text-[11px] text-stone-500">
+                      {card.quickNumbers}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
 
-            {/* Hızlı Çalışma Alanı Geçiş Butonları */}
-            <div className="flex flex-wrap gap-2">
+            {/* SONRAKİ ADIM BUTONLARI */}
+            <div className="flex flex-wrap gap-2.5 pt-1">
               <button
                 type="button"
                 onClick={() => onChangeReportTab('studio3d')}
-                className="px-3.5 py-2 bg-[#181816] hover:bg-stone-800 text-white text-xs font-bold inline-flex items-center gap-1.5"
+                className="px-4 py-2.5 bg-[#181816] hover:bg-stone-800 text-white text-xs sm:text-sm font-bold inline-flex items-center gap-2"
               >
-                <Box className="w-3.5 h-3.5 text-[#F59E0B]" /> 02 · 3D Soyut Kütle Stüdyosunu Aç
+                <Box className="w-4 h-4 text-[#F59E0B]" /> 3D Modelde Güneşi &amp; Gölgeleri Gör →
               </button>
               <button
                 type="button"
                 onClick={() => onChangeReportTab('climate')}
-                className="px-3.5 py-2 bg-[#FAF9F6] hover:bg-stone-100 border border-stone-300 text-[#181816] text-xs font-bold inline-flex items-center gap-1.5"
+                className="px-4 py-2.5 bg-[#FAF9F6] hover:bg-stone-100 border border-stone-300 text-[#181816] text-xs sm:text-sm font-bold inline-flex items-center gap-2"
               >
-                <Droplets className="w-3.5 h-3.5 text-sky-700" /> 03 · Givoni Psikrometrik & UTCI Analizi
+                <Wind className="w-4 h-4 text-sky-700" /> Yaz / Kış Hava &amp; Rüzgar →
               </button>
               <button
                 type="button"
-                onClick={() => onChangeReportTab('ts825')}
-                className="px-3.5 py-2 bg-[#FAF9F6] hover:bg-stone-100 border border-stone-300 text-[#181816] text-xs font-bold inline-flex items-center gap-1.5"
+                onClick={() => onChangeReportTab('soil_ts825')}
+                className="px-4 py-2.5 bg-[#FAF9F6] hover:bg-stone-100 border border-stone-300 text-[#181816] text-xs sm:text-sm font-bold inline-flex items-center gap-2"
               >
-                <ShieldCheck className="w-3.5 h-3.5 text-[#15803D]" /> 05 · TS 825:2024 (6 Bölge) & Malzeme
+                <ShieldCheck className="w-4 h-4 text-[#15803D]" /> Zemin, Yalıtım &amp; Malzeme →
               </button>
             </div>
           </section>
 
-          {/* 2D İNTERAKTİF ORYANTASYON VE RÜZGAR GÜLÜ PUSULASI (Vektörel .SVG İndirmeli) */}
+          {/* 2D İNTERAKTİF YÖN PUSULASI */}
           <OrientationCompass2D
             blocks={currentBlocks}
             currentRotationDeg={generatedOrientationDeg}
@@ -2146,19 +2127,19 @@ const ReportSections: React.FC<ReportSectionsProps> = ({
             latitudeDeg={city.lat}
           />
 
-          {/* Doğrulanmış Uydu Parsel Haritası */}
+          {/* UYDU HARİTASI (ARSA KONUM TEYİDİ) */}
           <section className="bg-white border border-stone-200 p-4 sm:p-6 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <span className="font-mono text-[11px] font-bold text-stone-500">
-                  PARSEL KONUM TEYİDİ · UYDU GÖRÜNÜMÜ
-                </span>
-                <h3 className="text-sm font-bold text-[#181816]">
-                  Seçili Arsa Noktası (Yeni bir noktaya tıklayıp pini hassaslaştırabilirsiniz)
+                <h3 className="text-sm sm:text-base font-bold text-[#181816]">
+                  Seçtiğin Arsa Haritada Tam Burası
                 </h3>
+                <p className="text-xs text-stone-500">
+                  Yanlış bir yere geldiyse haritada kendi arsanın üstüne tıklayıp pini taşıyabilirsin.
+                </p>
               </div>
               <span className="font-mono text-[11px] text-stone-500">
-                {city.lat.toFixed(6)}°K, {city.lng.toFixed(6)}°D
+                {city.lat.toFixed(5)}°K, {city.lng.toFixed(5)}°D
               </span>
             </div>
             <SiteMapPicker
@@ -2172,18 +2153,14 @@ const ReportSections: React.FC<ReportSectionsProps> = ({
             {adjustedPin && (
               <div className="bg-amber-50 border border-amber-300 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
                 <span className="text-amber-950 font-medium">
-                  Haritada yeni bir tam arsa noktası seçtiniz (
-                  <strong className="font-mono">
-                    {adjustedPin.lat.toFixed(5)}°K, {adjustedPin.lng.toFixed(5)}°D
-                  </strong>
-                  ).
+                  Haritada yeni bir nokta işaretledin.
                 </span>
                 <button
                   type="button"
                   onClick={() => onRelocateExactPin(adjustedPin.lat, adjustedPin.lng)}
-                  className="px-3 py-1.5 bg-[#181816] hover:bg-stone-800 text-white font-bold transition whitespace-nowrap"
+                  className="px-3.5 py-1.5 bg-[#181816] hover:bg-stone-800 text-white font-bold transition whitespace-nowrap"
                 >
-                  Bu Tam Noktaya Göre Analizi Yenile
+                  Bu Yeni Noktaya Göre Yenile
                 </button>
               </div>
             )}
@@ -2192,21 +2169,23 @@ const ReportSections: React.FC<ReportSectionsProps> = ({
       )}
 
       {/* ===================================================================== */}
-      {/* SEKME 02: SOYUT MİMARİ KÜTLE VE 3D ETÜT STÜDYOSU                      */}
+      {/* SEKME 2: 3D BİNA & GÜNEŞ TESTİ                                        */}
       {/* ===================================================================== */}
       {activeReportTab === 'studio3d' && (
       <section id="bolum-3d" className="scroll-mt-16 bg-white border border-stone-200">
-        <div className="px-4 sm:px-6 py-4 border-b border-stone-200 flex flex-wrap items-center justify-between gap-2">
+        <div className="px-4 sm:px-6 py-4 border-b border-stone-200 flex flex-wrap items-center justify-between gap-3">
           <div>
-            <span className="font-mono text-xs font-bold text-[#C85A17]">
-              SEKME 02 · SOYUT MİMARİ KÜTLE VE ORYANTASYON STÜDYOSU
-            </span>
-            <h3 className="text-base sm:text-lg font-bold text-[#181816] mt-0.5">
-              Yalın 3D Kütle Maketi, Parametrik & AI Şemalar, Pafta Altlığı ve Serbest Çizim
+            <h3 className="text-base sm:text-lg font-bold text-[#181816]">
+              3D Bina Modeli, Çevre Binalar ve Güneş Gölgesi Testi
             </h3>
+            <p className="text-xs text-stone-600 mt-0.5">
+              Modeli fareyle çevirip saat sürgüsüyle gün boyu gölgeleri izle;{' '}
+              <strong>&ldquo;Güneş Alan Yerler&rdquo;</strong> butonuyla arsanın hangi kısmının kaç
+              saat güneş gördüğünü renkli haritada gör.
+            </p>
           </div>
-          <div className="flex items-center gap-2 text-xs bg-[#FAF9F6] border border-stone-300 px-3 py-1.5">
-            <span className="text-stone-600 font-semibold whitespace-nowrap">Kütle Oryantasyonu:</span>
+          <div className="flex items-center gap-2 text-xs bg-[#FAF9F6] border border-stone-300 px-3 py-1.5 shrink-0">
+            <span className="text-stone-700 font-semibold whitespace-nowrap">Binayı Döndür:</span>
             <input
               type="range"
               min={-90}
@@ -2214,8 +2193,8 @@ const ReportSections: React.FC<ReportSectionsProps> = ({
               step={1}
               value={generatedOrientationDeg}
               onChange={(e) => setGeneratedOrientationDeg(Number(e.target.value))}
-              className="w-24 sm:w-32"
-              aria-label="Kütle grubu oryantasyon açısı"
+              className="w-24 sm:w-28"
+              aria-label="Tüm binayı döndür"
             />
             <strong className="font-mono text-[#C85A17] whitespace-nowrap">
               {(((180 - Math.round(generatedOrientationDeg)) % 360) + 360) % 360}°
@@ -2226,7 +2205,7 @@ const ReportSections: React.FC<ReportSectionsProps> = ({
         {(show3DStudio || true) && (
           <div className="p-3.5 sm:p-6 pt-4 space-y-4 sm:space-y-5">
 
-            {/* 3 NET ETÜT MODU SEKMESİ */}
+            {/* 3 SADE KULLANIM MODU */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               <button
                 type="button"
@@ -2237,36 +2216,13 @@ const ReportSections: React.FC<ReportSectionsProps> = ({
                     : 'bg-[#FAF9F6] text-[#181816] border-stone-300 hover:bg-stone-100'
                 }`}
               >
-                <div className="font-mono text-[11px] font-bold text-[#C85A17]">MOD 01</div>
-                <div className="text-xs font-bold mt-0.5">Kütlesel Şema & Komut (Prompt)</div>
+                <div className="text-xs font-bold">1. Hazır Şekil Seç veya Yaz</div>
                 <div
                   className={`text-[11px] mt-0.5 ${
                     studioMode === 'auto' ? 'text-stone-300' : 'text-stone-500'
                   }`}
                 >
-                  İklimsel soyut şemalar veya Türkçe kütle tarifi
-                </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setStudioMode('upload')}
-                className={`p-3 text-left border transition ${
-                  studioMode === 'upload'
-                    ? 'bg-[#181816] text-white border-[#181816]'
-                    : 'bg-[#FAF9F6] text-[#181816] border-stone-300 hover:bg-stone-100'
-                }`}
-              >
-                <div className="font-mono text-[11px] font-bold text-[#C85A17]">MOD 02</div>
-                <div className="text-xs font-bold mt-0.5">
-                  Vaziyet Paftası / CAD / 3D Kütle Yükle
-                </div>
-                <div
-                  className={`text-[11px] mt-0.5 ${
-                    studioMode === 'upload' ? 'text-stone-300' : 'text-stone-500'
-                  }`}
-                >
-                  .PDF, .DXF, .OBJ, .GLB, .FBX, .STL, Görsel
+                  L, U, Avlulu, 3 blok gibi şekilleri tek tıkla dene
                 </div>
               </button>
 
@@ -2279,16 +2235,32 @@ const ReportSections: React.FC<ReportSectionsProps> = ({
                     : 'bg-[#FAF9F6] text-[#181816] border-stone-300 hover:bg-stone-100'
                 }`}
               >
-                <div className="font-mono text-[11px] font-bold text-[#C85A17]">MOD 03</div>
-                <div className="text-xs font-bold mt-0.5">
-                  Kareli Arsada Serbest Soyut Kütle Çiz
-                </div>
+                <div className="text-xs font-bold">2. Kareli Arsada Elle Çiz</div>
                 <div
                   className={`text-[11px] mt-0.5 ${
                     studioMode === 'custom_build' ? 'text-stone-300' : 'text-stone-500'
                   }`}
                 >
-                  2D vaziyet üzerinde kendi kütle kurgunuzu çizin
+                  Arsa üzerinde kendi bloklarını çiz ve taşı
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setStudioMode('upload')}
+                className={`p-3 text-left border transition ${
+                  studioMode === 'upload'
+                    ? 'bg-[#181816] text-white border-[#181816]'
+                    : 'bg-[#FAF9F6] text-[#181816] border-stone-300 hover:bg-stone-100'
+                }`}
+              >
+                <div className="text-xs font-bold">3. Proje Dosyası Yükle</div>
+                <div
+                  className={`text-[11px] mt-0.5 ${
+                    studioMode === 'upload' ? 'text-stone-300' : 'text-stone-500'
+                  }`}
+                >
+                  Elindeki .PDF, .DXF veya 3D dosyayı arsaya koy
                 </div>
               </button>
             </div>
@@ -2990,12 +2962,12 @@ const ReportSections: React.FC<ReportSectionsProps> = ({
                       </div>
                     </div>
 
-                    {/* Kat Adedi, Bodrum Kat (Zemin Altı) & Kat Yüksekliği */}
-                    <div className="grid grid-cols-3 gap-2">
+                    {/* TEMEL AYARLAR: Kaç Katlı & Döndür */}
+                    <div className="grid grid-cols-2 gap-2">
                       <div>
                         <label className="flex justify-between mb-1">
-                          <span>Kat Adedi</span>
-                          <strong>{activeBlock.floors}</strong>
+                          <span>Kaç Katlı?</span>
+                          <strong>{activeBlock.floors} Kat</strong>
                         </label>
                         <input
                           type="range"
@@ -3006,6 +2978,76 @@ const ReportSections: React.FC<ReportSectionsProps> = ({
                           className="w-full"
                         />
                       </div>
+                      <div>
+                        <label className="flex justify-between mb-1">
+                          <span>Bloğu Döndür</span>
+                          <strong>{activeBlock.rotationDeg}°</strong>
+                        </label>
+                        <input
+                          type="range"
+                          min={-90}
+                          max={90}
+                          step={5}
+                          value={activeBlock.rotationDeg}
+                          onChange={(e) =>
+                            updateActiveBlock({ rotationDeg: Number(e.target.value) })
+                          }
+                          className="w-full"
+                        />
+                      </div>
+                    </div>
+
+                    {/* Sağa/Sola ve İleri/Geri Taşıma */}
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="flex justify-between mb-1">
+                          <span>Sağa / Sola (X)</span>
+                          <strong>{activeBlock.x}m</strong>
+                        </label>
+                        <input
+                          type="range"
+                          min={-30}
+                          max={30}
+                          step={0.5}
+                          value={activeBlock.x}
+                          onChange={(e) => updateActiveBlock({ x: Number(e.target.value) })}
+                          className="w-full"
+                        />
+                      </div>
+                      <div>
+                        <label className="flex justify-between mb-1">
+                          <span>İleri / Geri (Z)</span>
+                          <strong>{activeBlock.z}m</strong>
+                        </label>
+                        <input
+                          type="range"
+                          min={-26}
+                          max={26}
+                          step={0.5}
+                          value={activeBlock.z}
+                          onChange={(e) => updateActiveBlock({ z: Number(e.target.value) })}
+                          className="w-full"
+                        />
+                      </div>
+                    </div>
+
+                    {/* GELİŞMİŞ AYARLAR AÇILIR ÇEKMECESİ (İlk açılışta kapalı — ekranı boğmaz!) */}
+                    <button
+                      type="button"
+                      onClick={() => setShowAdvancedBlock((v) => !v)}
+                      className="w-full px-3 py-2 bg-white hover:bg-stone-100 border border-stone-300 font-semibold text-[#181816] flex items-center justify-between"
+                    >
+                      <span>Gelişmiş Ayarlar (Bodrum, Çatı, Cephe, Y Kotu)</span>
+                      {showAdvancedBlock ? (
+                        <ChevronUp className="w-3.5 h-3.5 shrink-0" />
+                      ) : (
+                        <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+                      )}
+                    </button>
+
+                    {showAdvancedBlock && (
+                    <div className="space-y-2.5 pt-2 border-t border-stone-200">
+                    <div className="grid grid-cols-2 gap-2">
                       <div>
                         <label className="flex justify-between mb-1">
                           <span>Bodrum Kat</span>
@@ -3027,7 +3069,7 @@ const ReportSections: React.FC<ReportSectionsProps> = ({
                       </div>
                       <div>
                         <label className="flex justify-between mb-1">
-                          <span>Kat Yüks.</span>
+                          <span>Kat Yüksekliği</span>
                           <strong>{activeBlock.floorHeight.toFixed(1)}m</strong>
                         </label>
                         <input
@@ -3044,93 +3086,43 @@ const ReportSections: React.FC<ReportSectionsProps> = ({
                       </div>
                     </div>
 
-                    {/* Konum X, Z, Y Kotu (Aşağı / Yukarı) ve Dönüş Açısı */}
-                    <div className="grid grid-cols-2 gap-2">
-                      <div>
-                        <label className="flex justify-between mb-1">
-                          <span>Konum X (Doğu/Batı)</span>
-                          <strong>{activeBlock.x}m</strong>
-                        </label>
-                        <input
-                          type="range"
-                          min={-30}
-                          max={30}
-                          step={0.5}
-                          value={activeBlock.x}
-                          onChange={(e) => updateActiveBlock({ x: Number(e.target.value) })}
-                          className="w-full"
-                        />
-                      </div>
-                      <div>
-                        <label className="flex justify-between mb-1">
-                          <span>Konum Z (Kuzey/Güney)</span>
-                          <strong>{activeBlock.z}m</strong>
-                        </label>
-                        <input
-                          type="range"
-                          min={-26}
-                          max={26}
-                          step={0.5}
-                          value={activeBlock.z}
-                          onChange={(e) => updateActiveBlock({ z: Number(e.target.value) })}
-                          className="w-full"
-                        />
-                      </div>
-                      <div>
-                        <label className="flex justify-between items-center mb-1">
-                          <span>Y Kotu (Aşağı/Yukarı)</span>
-                          <span className="flex items-center gap-1">
-                            {(activeBlock.yOffsetM ?? 0) !== 0 && (
-                              <button
-                                type="button"
-                                onClick={() => updateActiveBlock({ yOffsetM: 0 })}
-                                className="text-[10px] underline text-stone-500 hover:text-[#181816]"
-                              >
-                                Sıfırla
-                              </button>
-                            )}
-                            <strong
-                              className={
-                                (activeBlock.yOffsetM ?? 0) < 0
-                                  ? 'text-[#C85A17]'
-                                  : (activeBlock.yOffsetM ?? 0) > 0
-                                    ? 'text-sky-700'
-                                    : ''
-                              }
+                    <div>
+                      <label className="flex justify-between items-center mb-1">
+                        <span>Aşağı / Yukarı Kot (Y)</span>
+                        <span className="flex items-center gap-1">
+                          {(activeBlock.yOffsetM ?? 0) !== 0 && (
+                            <button
+                              type="button"
+                              onClick={() => updateActiveBlock({ yOffsetM: 0 })}
+                              className="text-[10px] underline text-stone-500 hover:text-[#181816]"
                             >
-                              {(activeBlock.yOffsetM ?? 0) > 0
-                                ? `+${activeBlock.yOffsetM}m`
-                                : `${activeBlock.yOffsetM ?? 0}m`}
-                            </strong>
-                          </span>
-                        </label>
-                        <input
-                          type="range"
-                          min={-12}
-                          max={18}
-                          step={0.5}
-                          value={activeBlock.yOffsetM ?? 0}
-                          onChange={(e) => updateActiveBlock({ yOffsetM: Number(e.target.value) })}
-                          className="w-full"
-                        />
-                      </div>
-                      <div>
-                        <label className="flex justify-between mb-1">
-                          <span>Dönüş Açısı</span>
-                          <strong>{activeBlock.rotationDeg}°</strong>
-                        </label>
-                        <input
-                          type="range"
-                          min={-90}
-                          max={90}
-                          step={5}
-                          value={activeBlock.rotationDeg}
-                          onChange={(e) =>
-                            updateActiveBlock({ rotationDeg: Number(e.target.value) })
-                          }
-                          className="w-full"
-                        />
-                      </div>
+                              Sıfırla
+                            </button>
+                          )}
+                          <strong
+                            className={
+                              (activeBlock.yOffsetM ?? 0) < 0
+                                ? 'text-[#C85A17]'
+                                : (activeBlock.yOffsetM ?? 0) > 0
+                                  ? 'text-sky-700'
+                                  : ''
+                            }
+                          >
+                            {(activeBlock.yOffsetM ?? 0) > 0
+                              ? `+${activeBlock.yOffsetM}m`
+                              : `${activeBlock.yOffsetM ?? 0}m`}
+                          </strong>
+                        </span>
+                      </label>
+                      <input
+                        type="range"
+                        min={-12}
+                        max={18}
+                        step={0.5}
+                        value={activeBlock.yOffsetM ?? 0}
+                        onChange={(e) => updateActiveBlock({ yOffsetM: Number(e.target.value) })}
+                        className="w-full"
+                      />
                     </div>
 
                     {((activeBlock.yOffsetM ?? 0) < 0 || (activeBlock.basementFloors ?? 0) > 0) && (
@@ -3254,6 +3246,8 @@ const ReportSections: React.FC<ReportSectionsProps> = ({
                         Çatıya Güneş Enerjisi Paneli (PV) Yerleştir
                       </label>
                     </div>
+                    </div>
+                    )}
                   </>
                 ) : (
                   <div className="py-8 text-center space-y-3 text-stone-600">
@@ -3321,23 +3315,21 @@ const ReportSections: React.FC<ReportSectionsProps> = ({
       )}
 
       {/* ===================================================================== */}
-      {/* SEKME 03: İKLİM, ONEBUILDING (TMYx/EPW), GİVONİ, UTCI & NEM-KÜTLE    */}
+      {/* SEKME 3: SADE TÜRKÇE HAVA, RÜZGAR & KONFOR (Givoni + Akademik Çekmece) */}
       {/* ===================================================================== */}
       {activeReportTab === 'climate' && (
       <section
         id="bolum-iklim"
-        className="scroll-mt-16 bg-white border border-stone-200 p-4 sm:p-8 space-y-5 sm:space-y-6"
+        className="scroll-mt-16 bg-white border border-stone-200 p-4 sm:p-8 space-y-6"
       >
         <div className="border-b border-stone-200 pb-3 flex flex-wrap items-start justify-between gap-2">
           <div>
-            <span className="font-mono text-xs font-bold text-[#C85A17]">
-              SEKME 03 · İKLİM, GİVONİ PSİKROMETRİK DİYAGRAMI, UTCI & NEM-KÜTLE
-            </span>
-            <h3 className="text-lg font-bold text-[#181816] mt-0.5">
-              Rüzgar Yönü, Bağıl Nem, Givoni Pasif Stratejileri ve Dış Mekan UTCI Konforu
+            <h3 className="text-lg font-bold text-[#181816]">
+              Bu Bölgede Yazın ve Kışın Hava Nasıl? Rüzgar Nereden Esiyor?
             </h3>
             <p className="text-xs text-stone-500 mt-1">
-              Kaynak: {ce.sourceName} — {ce.periodLabel} ({ce.daysAnalyzed} gün)
+              Son yılların gerçek meteoroloji ölçümlerine göre sade özet — en altta mimarlar için
+              resmi OneBuilding (.EPW) ve detaylı psikrometrik tablolar bulunur.
             </p>
           </div>
           {activeEpwBadge && (
@@ -3347,8 +3339,77 @@ const ReportSections: React.FC<ReportSectionsProps> = ({
           )}
         </div>
 
-        {/* ETKİLEŞİMLİ GİVONİ PSİKROMETRİK SVG DİYAGRAMI + 4 MEVSİM DIŞ MEKAN UTCI & ASHRAE 55 */}
+        {/* 1. SADE TÜRKÇE 3 MEVSİM HİKAYESİ ("HE HE!" ÖZETİ) */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+          {plainGuide.seasonStory.map((s) => (
+            <div key={s.seasonLabel} className="bg-[#FAF9F6] border border-stone-200 p-4 space-y-2">
+              <div className="font-bold text-sm text-[#181816]">{s.seasonLabel}</div>
+              <div className="font-mono text-xs text-[#C85A17] font-semibold">{s.tempSummary}</div>
+              <p className="text-xs text-stone-700 leading-relaxed">{s.feelSentence}</p>
+              <div className="pt-2 border-t border-stone-200 text-xs text-stone-800">
+                <strong>Ne yapmalısın?</strong> {s.actionTip}
+              </div>
+            </div>
+          ))}
+        </div>
+
+        {/* 2. RÜZGAR YÖNLERİ & GÖLGE BOYU */}
+        <div className="space-y-3">
+          <div className="text-sm font-bold text-[#181816] flex items-center gap-2">
+            <Wind className="w-4 h-4 text-sky-700 shrink-0" />
+            <span>
+              Rüzgar En Çok Hangi Yönden Esiyor? (En yüksek fırtına hamlesi: {ce.maxWindGustKmh} km/sa)
+            </span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            {ce.annualWindRose.slice(0, 4).map((w) => (
+              <div
+                key={w.code}
+                className="bg-[#FAF9F6] border border-stone-200 px-3 py-2.5 flex items-center justify-between gap-2.5 text-xs"
+              >
+                <span className="font-semibold text-[#181816] w-32 sm:w-40 truncate shrink-0">
+                  {w.name}
+                </span>
+                <div className="flex-1 h-2 bg-stone-200 overflow-hidden">
+                  <div
+                    className="h-full bg-sky-700"
+                    style={{ width: `${Math.min(100, w.frequencyPct * 1.6)}%` }}
+                  />
+                </div>
+                <span className="font-mono font-bold text-[#181816] w-9 text-right shrink-0">
+                  %{w.frequencyPct}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* 3. ETKİLEŞİMLİ GİVONİ DİYAGRAMI + DIŞ MEKAN GÖLGE KONFORU (UTCI) */}
         <GivoniPsychrometricChart city={city} />
+
+        {/* 4. AKADEMİK & MİMARİ DETAY ÇEKMECESİ (OneBuilding EPW + Çiğ Noktası + 4 Mevsim Tablosu) */}
+        <div className="border border-stone-300 bg-[#FAF9F6]">
+          <button
+            type="button"
+            onClick={() => setShowAcademicClimate((v) => !v)}
+            className="w-full px-4 py-3 flex items-center justify-between text-left text-xs sm:text-sm font-bold text-[#181816] hover:bg-stone-100 transition"
+          >
+            <span className="flex items-center gap-2">
+              <Database className="w-4 h-4 text-[#C85A17]" />
+              <span>
+                Mimarlar &amp; Akademik Jüri İçin: Climate.OneBuilding.Org (.EPW), Çiğ Noktası &amp; 4
+                Mevsim Teknik Tablosu
+              </span>
+            </span>
+            {showAcademicClimate ? (
+              <ChevronUp className="w-4 h-4 shrink-0" />
+            ) : (
+              <ChevronDown className="w-4 h-4 shrink-0" />
+            )}
+          </button>
+
+          {showAcademicClimate && (
+          <div className="p-4 border-t border-stone-200 bg-white space-y-5">
 
         {/* RESMİ CLIMATE.ONEBUILDING.ORG TÜRKİYE (TUR_TURKIYE) İSTASYON EŞLEŞMESİ */}
         <div className="bg-[#FAF9F6] border border-stone-300 p-4 space-y-3 text-xs">
@@ -3649,27 +3710,56 @@ const ReportSections: React.FC<ReportSectionsProps> = ({
             </span>
           </div>
         </div>
+        </div>
+        )}
+        </div>
       </section>
       )}
 
       {/* ===================================================================== */}
-      {/* SEKME 04: TOPOĞRAFYA, ZEMİN VE YAPISAL KÜTLE SINIRI                   */}
+      {/* SEKME 4: ZEMİN, DEPREM, YALITIM (TS 825:2024) & YAKIN MALZEMELER      */}
       {/* ===================================================================== */}
-      {activeReportTab === 'soil' && (
+      {activeReportTab === 'soil_ts825' && (
       <section
         id="bolum-zemin"
-        className="scroll-mt-16 bg-white border border-stone-200 p-4 sm:p-8 space-y-5 sm:space-y-6"
+        className="scroll-mt-16 bg-white border border-stone-200 p-4 sm:p-8 space-y-6"
       >
         <div className="border-b border-stone-200 pb-3">
-          <span className="font-mono text-xs font-bold text-[#C85A17]">
-            SEKME 04 · TOPOĞRAFYA, TOPRAK YAPISI VE YAPISAL KÜTLE SINIRI
-          </span>
-          <h3 className="text-lg font-bold text-[#181816] mt-0.5">
-            Arazi Düz mü, Eğimli mi? Toprak Yapısına Göre Nasıl Bina Yapılmalı?
+          <h3 className="text-lg font-bold text-[#181816]">
+            1. Arsan Düz mü, Eğimli mi? Toprak Sağlam mı?
           </h3>
-          <p className="text-xs text-stone-500 mt-1">
-            Kaynaklar: {tp.sourceName} · {sm.sources.slice(0, 3).join(' · ')}
+          <p className="text-xs sm:text-sm text-stone-600 mt-1 leading-relaxed">
+            {plainGuide.soilPlainVerdict}
           </p>
+        </div>
+
+        {/* 3 SADE ÖZET KARTI */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+          <div className="bg-[#FAF9F6] border border-stone-200 p-3.5">
+            <span className="text-stone-500 block">Arazi Eğimi</span>
+            <strong className="text-base text-[#181816] block mt-0.5">
+              %{effectiveSlopePct} ({effectiveSlopePct < 2.5 ? 'Düz Arsa' : effectiveSlopePct < 8 ? 'Hafif Eğimli' : 'Yamaç'})
+            </strong>
+            <span className="text-stone-600 block mt-0.5">Rakım: {tp.elevationM} m · {tp.aspectLabel}</span>
+          </div>
+          <div className="bg-[#FAF9F6] border border-stone-200 p-3.5">
+            <span className="text-stone-500 block">Zemin Sağlamlığı (Deprem)</span>
+            <strong className="text-base text-[#181816] block mt-0.5">
+              Sınıf {effectiveSoilClass} — {sm.soilTypeTitle}
+            </strong>
+            <span className="text-stone-600 block mt-0.5">
+              Min. temel don derinliği: {sm.minFrostDepthCm} cm
+            </span>
+          </div>
+          <div className="bg-[#FAF9F6] border border-stone-200 p-3.5">
+            <span className="text-stone-500 block">Önerilen Bina Ağırlığı</span>
+            <strong className="text-base text-[#15803D] block mt-0.5">
+              {effectiveMassCalc.recommendedUnitMassKgM2.min}–{effectiveMassCalc.recommendedUnitMassKgM2.max} kg/m²
+            </strong>
+            <span className="text-stone-600 block mt-0.5">
+              Toplam: {minBuildingTons.toLocaleString('tr-TR')}–{maxBuildingTons.toLocaleString('tr-TR')} ton
+            </span>
+          </div>
         </div>
 
         <TerrainSoil3DBlock
@@ -3680,6 +3770,7 @@ const ReportSections: React.FC<ReportSectionsProps> = ({
           minFrostDepthCm={sm.minFrostDepthCm}
         />
 
+        {showTechnicalSoilTs && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs sm:text-sm">
           <div className="bg-[#FAF9F6] border border-stone-200 p-4 space-y-2.5">
             <div className="font-bold text-[#181816] flex items-center gap-2">
@@ -3746,6 +3837,7 @@ const ReportSections: React.FC<ReportSectionsProps> = ({
             </p>
           </div>
         </div>
+        )}
 
         <div className="border border-stone-200 bg-white">
           <button
@@ -3854,19 +3946,33 @@ const ReportSections: React.FC<ReportSectionsProps> = ({
       )}
 
       {/* ===================================================================== */}
-      {/* SEKME 02 ALT: İKLİMSEL AVLU VE MEKAN PROGRAMI DAĞILIMI                */}
+      {/* SEKME 2 ALT: ODA & MEKAN ALAN ÖNERİSİ (Açılır Çekmece — Sade Ekran)   */}
       {/* ===================================================================== */}
       {activeReportTab === 'studio3d' && (
-      <section className="bg-white border border-stone-200 p-4 sm:p-8 space-y-5 sm:space-y-6">
-        <div className="border-b border-stone-200 pb-3">
-          <span className="font-mono text-xs font-bold text-[#C85A17]">
-            BÖLÜM 03 · KÜTLE, AVLU VE MEKAN DAĞILIMI
-          </span>
-          <h3 className="text-lg font-bold text-[#181816] mt-0.5">
-            {displayProgTitle} ({targetAreaM2.toLocaleString('tr-TR')} m²) İçin İklimsel Avlu ve
-            Mekan Programı
-          </h3>
-        </div>
+      <section className="bg-white border border-stone-200">
+        <button
+          type="button"
+          onClick={() => setShowRoomProgram((v) => !v)}
+          className="w-full px-4 sm:px-6 py-4 flex items-center justify-between text-left hover:bg-stone-50 transition"
+        >
+          <div>
+            <h3 className="text-sm sm:text-base font-bold text-[#181816]">
+              İsteğe Bağlı: {displayProgTitle} ({targetAreaM2.toLocaleString('tr-TR')} m²) İçin Örnek
+              Oda Alanları ve Yön Önerisi
+            </h3>
+            <p className="text-xs text-stone-500 mt-0.5">
+              Hangi odalar Güney&apos;e, hangileri Kuzey&apos;e bakmalı? Görmek için tıkla.
+            </p>
+          </div>
+          {showRoomProgram ? (
+            <ChevronUp className="w-4 h-4 shrink-0" />
+          ) : (
+            <ChevronDown className="w-4 h-4 shrink-0" />
+          )}
+        </button>
+
+        {showRoomProgram && (
+        <div className="p-4 sm:p-6 pt-3 border-t border-stone-200 space-y-5">
 
         <div className="bg-[#FAF9F6] border border-stone-300 p-4 sm:p-5 space-y-3">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -3945,115 +4051,112 @@ const ReportSections: React.FC<ReportSectionsProps> = ({
             </tbody>
           </table>
         </div>
+        </div>
+        )}
       </section>
       )}
 
       {/* ===================================================================== */}
-      {/* SEKME 05: TS 825:2024 (6 BÖLGE) + nSEB + ÇATI & YEREL MALZEMELER      */}
+      {/* SEKME 4 BÖLÜM 2: YALITIM (cm), CAM, GÜNEŞ PANELİ & YAKIN MALZEMELER   */}
       {/* ===================================================================== */}
-      {activeReportTab === 'ts825' && (
+      {activeReportTab === 'soil_ts825' && (
       <section className="bg-white border border-stone-200 p-4 sm:p-8 space-y-6">
         <div className="border-b border-stone-200 pb-3 flex flex-wrap items-start justify-between gap-2">
           <div>
-            <span className="font-mono text-xs font-bold text-[#C85A17]">
-              SEKME 05 · TS 825:2024 (6 İKLİM BÖLGESİ), nSEB VE YEREL MALZEME MATRİSİ
-            </span>
-            <h3 className="text-lg font-bold text-[#181816] mt-0.5">
-              Güncel TS 825:2024 Kabuk Sınır Değerleri, Üst Örtü Açısı ve Düşük Karbonlu Yerel Malzemeler
+            <h3 className="text-lg font-bold text-[#181816]">
+              2. Duvarlara Kaç cm Yalıtım Koymalısın? Hangi Cam ve Malzeme Uygun?
             </h3>
-            <p className="text-xs text-stone-500 mt-1">
-              Yürürlük: 1 Nisan 2025 (TS 825:2024 — 6 İklim Bölgesi & Zorunlu Soğutma Hesabı TS EN ISO 52016-1) · Aktif Parsel:{' '}
-              <strong>{assemblySummary.ts825Spec.label}</strong> ({city.heatingDegreeDays} HDD)
+            <p className="text-xs sm:text-sm text-stone-600 mt-1 leading-relaxed">
+              {plainGuide.insulationPlainVerdict}
             </p>
           </div>
           <span
-            className={`font-mono text-xs px-2.5 py-1 border font-bold ${
+            className={`font-mono text-xs px-2.5 py-1 border font-bold shrink-0 ${
               assemblySummary.passesTs825 && assemblySummary.passesTs825Roof
                 ? 'bg-[#F2FBF5] border-[#BBF7D0] text-[#166534]'
                 : 'bg-amber-50 border-amber-300 text-amber-900'
             }`}
           >
-            {assemblySummary.passesTs825 && assemblySummary.passesTs825Roof
-              ? `✓ TS 825:2024 Bölge ${city.ts825Zone} Uyumlu`
-              : `⚠ Bölge ${city.ts825Zone} Ek Yalıtım Gerekli`}
+            TS 825:2024 · {city.ts825Zone}. Bölge
           </span>
         </div>
 
-        {/* TS 825:2024 4 ANA KABUK SINIRI + ÖNERİLEN YALITIM KALINLIĞI */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
-          <div className="bg-[#FAF9F6] border border-stone-200 p-3.5 space-y-1">
-            <span className="font-mono text-[10px] uppercase text-stone-500 block">
-              01 · Dış Duvar Sınırı (U_D)
-            </span>
-            <strong className="font-mono text-base text-[#181816] block">
-              ≤ {assemblySummary.ts825Spec.uWallMax.toFixed(2)} W/m²K
+        {/* 4 BÜYÜK SADE YALITIM & ENERJİ KARTI */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+          <div className="bg-[#FAF9F6] border border-stone-200 p-4 space-y-1">
+            <span className="text-stone-500 block">Dış Duvar Yalıtımı</span>
+            <strong className="text-lg text-[#15803D] block">
+              En az {assemblySummary.recommendedInsulationThicknessCm} cm
             </strong>
             <div className="text-[11px] text-stone-600">
-              Hesaplanan Kesit: <strong className="font-mono">{assemblySummary.wallUValueWm2K} W/m²K</strong>
-            </div>
-            <div className="text-[11px] font-semibold text-[#15803D]">
-              Min. Yalıtım: ~{assemblySummary.recommendedInsulationThicknessCm} cm
+              Taş yünü, koyun yünü veya odun lifi (Sınır U_D ≤ {assemblySummary.ts825Spec.uWallMax.toFixed(2)})
             </div>
           </div>
 
-          <div className="bg-[#FAF9F6] border border-stone-200 p-3.5 space-y-1">
-            <span className="font-mono text-[10px] uppercase text-stone-500 block">
-              02 · Çatı / Tavan Sınırı (U_T)
-            </span>
-            <strong className="font-mono text-base text-[#181816] block">
-              ≤ {assemblySummary.ts825Spec.uRoofMax.toFixed(2)} W/m²K
+          <div className="bg-[#FAF9F6] border border-stone-200 p-4 space-y-1">
+            <span className="text-stone-500 block">Çatı / Tavan Yalıtımı</span>
+            <strong className="text-lg text-[#15803D] block">
+              En az {assemblySummary.recommendedRoofInsulationCm} cm
             </strong>
             <div className="text-[11px] text-stone-600">
-              Hesaplanan Çatı: <strong className="font-mono">{assemblySummary.roofUValueWm2K} W/m²K</strong>
-            </div>
-            <div className="text-[11px] font-semibold text-[#15803D]">
-              Min. Çatı Yalıtımı: ~{assemblySummary.recommendedRoofInsulationCm} cm
+              Isının çoğu çatıdan kaçar (Sınır U_T ≤ {assemblySummary.ts825Spec.uRoofMax.toFixed(2)})
             </div>
           </div>
 
-          <div className="bg-[#FAF9F6] border border-stone-200 p-3.5 space-y-1">
-            <span className="font-mono text-[10px] uppercase text-stone-500 block">
-              03 · Taban & Pencere (U_t / U_p)
-            </span>
-            <strong className="font-mono text-base text-[#181816] block">
-              U_t ≤ {assemblySummary.ts825Spec.uFloorMax.toFixed(2)} · U_p ≤{' '}
-              {assemblySummary.ts825Spec.uWindowMax.toFixed(2)}
+          <div className="bg-[#FAF9F6] border border-stone-200 p-4 space-y-1">
+            <span className="text-stone-500 block">Pencere / Cam Seçimi</span>
+            <strong className="text-sm text-[#181816] block mt-0.5">
+              {city.ts825Zone <= 3
+                ? 'Güneş Kontrollü Low-E Çift Cam'
+                : 'Isı Kazançlı Low-E Çift Cam'}
             </strong>
-            <div className="text-[11px] text-stone-600">
-              ≥%60 Camlı Cephede: <strong className="font-mono">U_p ≤ {assemblySummary.ts825Spec.highGlazingUWindowMax.toFixed(2)}</strong>
-            </div>
             <div className="text-[11px] text-[#C85A17] font-semibold">
               {assemblySummary.ts825Spec.solarFactorGLabel}
             </div>
           </div>
 
-          <div className="bg-[#FAF9F6] border border-stone-200 p-3.5 space-y-1">
-            <span className="font-mono text-[10px] uppercase text-stone-500 block">
-              04 · nSEB & Gömülü Karbon
-            </span>
+          <div className="bg-[#FAF9F6] border border-stone-200 p-4 space-y-1">
+            <span className="text-stone-500 block">Güneş Paneli (nSEB Kuralı)</span>
             <strong
-              className={`font-mono text-sm block ${
+              className={`text-sm block mt-0.5 ${
                 assemblySummary.nsebMandatory ? 'text-[#C85A17]' : 'text-[#15803D]'
               }`}
             >
               {assemblySummary.nsebMandatory
-                ? 'nSEB ZORUNLU (≥2.000 m²)'
-                : 'nSEB İsteğe Bağlı (<2.000 m²)'}
+                ? 'Zorunlu (≥ 2.000 m²)'
+                : 'İsteğe Bağlı (< 2.000 m²)'}
             </strong>
             <div className="text-[11px] text-stone-600">
               {assemblySummary.nsebMandatory
-                ? 'Min. Enerji Sınıfı B + ≥%10 Yenilenebilir (PV / Isı Pompası)'
-                : 'B sınıfı & yenilenebilir entegrasyon tavsiye edilir'}
-            </div>
-            <div className="text-[11px] font-semibold text-[#181816]">
-              Yerel Malzeme Karbon Tasarrufu: %{Math.max(0, assemblySummary.carbonSavedPct)} (
-              {assemblySummary.totalProjectCarbonTons.toLocaleString('tr-TR')} tCO₂e)
+                ? 'En az %10 yenilenebilir enerji üretimi şart'
+                : 'Fatura düşürmek için tavsiye edilir'}
             </div>
           </div>
         </div>
 
-        {/* TS 825:2024 RESMİ 6 BÖLGE KARŞILAŞTIRMA TABLOSU */}
-        <div className="space-y-2">
+        {/* AKADEMİK TEKNİK DETAYLAR ÇEKMECESİ (TS 825:2024 6 Bölge Tablosu + Detaylı Zemin) */}
+        <div className="border border-stone-300 bg-[#FAF9F6]">
+          <button
+            type="button"
+            onClick={() => setShowTechnicalSoilTs((v) => !v)}
+            className="w-full px-4 py-3 flex items-center justify-between text-left text-xs sm:text-sm font-bold text-[#181816] hover:bg-stone-100 transition"
+          >
+            <span className="flex items-center gap-2">
+              <ShieldCheck className="w-4 h-4 text-[#C85A17]" />
+              <span>
+                Mimarlar &amp; Akademik Jüri İçin: Resmi TS 825:2024 (6 Bölge) Tablosu, Jeoloji
+                Detayları &amp; Bilimsel Veri Kaynakları
+              </span>
+            </span>
+            {showTechnicalSoilTs ? (
+              <ChevronUp className="w-4 h-4 shrink-0" />
+            ) : (
+              <ChevronDown className="w-4 h-4 shrink-0" />
+            )}
+          </button>
+
+          {showTechnicalSoilTs && (
+          <div className="p-4 border-t border-stone-200 bg-white space-y-3">
           <div className="text-xs font-bold text-[#181816]">
             TS 825:2024 Resmi 6 İklim Bölgesi Sınır Değer Tablosu (Aktif Parsel Vurgulanmıştır)
           </div>
@@ -4097,11 +4200,12 @@ const ReportSections: React.FC<ReportSectionsProps> = ({
             </table>
           </div>
           <p className="text-[11px] text-stone-500">
-            Not: TS 825:2024 ile 6 bölgenin tamamında Low-E kaplamalı cam ve TS EN ISO 52016-1
-            yöntemiyle ısıtma + soğutma enerji hesabı zorunlu hale getirilmiştir. Cephe cam oranı
-            %60 ve üzeri olduğunda pencere sınırı U_p ≤ 1.60 W/m²K, opak duvar/çatı sınırları %25
-            daha sıkı uygulanır.
+            Not: TS 825:2024 (01.04.2025) ile 6 bölgenin tamamında Low-E kaplamalı cam ve TS EN ISO
+            52016-1 soğutma hesabı zorunludur. ≥%60 camlı cephelerde pencere sınırı U_p ≤ 1.60 W/m²K
+            uygulanır.
           </p>
+          </div>
+          )}
         </div>
 
         <div className="bg-[#FAF9F6] border border-stone-200 p-4 space-y-1.5 text-xs sm:text-sm">
@@ -4154,9 +4258,9 @@ const ReportSections: React.FC<ReportSectionsProps> = ({
       )}
 
       {/* ===================================================================== */}
-      {/* BÖLÜM 5: AÇIK VE DOĞRULANABİLİR BİLİMSEL VERİ KAYNAKLARI              */}
+      {/* BÖLÜM 5: BİLİMSEL VERİ KAYNAKLARI (Akademik detay açıkken görünür)    */}
       {/* ===================================================================== */}
-      {(activeReportTab === 'overview' || activeReportTab === 'ts825') && (
+      {activeReportTab === 'soil_ts825' && showTechnicalSoilTs && (
       <section className="bg-white border border-stone-200 p-6 space-y-3 text-xs text-stone-600">
         <div className="font-bold text-sm text-[#181816]">
           Veri Doğrulama ve Bilimsel Kaynakça (Bu Tam Konum İçin Teyit Linkleri)
