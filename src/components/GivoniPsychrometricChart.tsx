@@ -437,7 +437,7 @@ export const GivoniPsychrometricChart: React.FC<GivoniPsychrometricChartProps> =
             );
           })}
 
-          {/* 4 Mevsim Gece-Gündüz (Min -> Ort -> Max) Psikrometrik Vektörleri */}
+          {/* 4 Mevsim Gece-Gündüz (Min -> Ort -> Max) Psikrometrik Vektör Çizgileri */}
           <g clipPath="url(#givoni-sat-clip)">
             {seasonalVectors.map((sv) => {
               const x1 = xOfT(sv.minT);
@@ -467,7 +467,7 @@ export const GivoniPsychrometricChart: React.FC<GivoniPsychrometricChartProps> =
                     stroke={sv.style.stroke}
                     strokeWidth={2}
                   />
-                  {/* Mevsim ortalaması noktası (kare/elmas) */}
+                  {/* Mevsim ortalaması noktası (kare) */}
                   <rect
                     x={xm - 4}
                     y={ym - 4}
@@ -486,39 +486,69 @@ export const GivoniPsychrometricChart: React.FC<GivoniPsychrometricChartProps> =
                     stroke="#FFFFFF"
                     strokeWidth={1.3}
                   />
-                  {/* Etiket (çakışmayı önlemek için mevsim bazlı kademeli konum + beyaz kontur) */}
-                  <text
-                    x={
-                      sv.season === 'autumn'
-                        ? x2 - 2
-                        : sv.season === 'spring'
-                          ? x2 - 2
-                          : x2 + 6
-                    }
-                    y={
-                      sv.season === 'autumn'
-                        ? y2 - 9
-                        : sv.season === 'spring'
-                          ? y2 + 13
-                          : y2 + 3
-                    }
-                    textAnchor={
-                      sv.season === 'autumn' || sv.season === 'spring' ? 'end' : 'start'
-                    }
-                    fontSize={8.8}
-                    fontWeight={800}
-                    fill={sv.style.stroke}
-                    paintOrder="stroke"
-                    stroke="#FFFFFF"
-                    strokeWidth={3.2}
-                    strokeLinejoin="round"
-                    fontFamily="JetBrains Mono, monospace"
-                  >
-                    {sv.style.short} ({sv.maxT}°C)
-                  </text>
                 </g>
               );
             })}
+          </g>
+
+          {/* 4 Mevsim Etiketleri (clipPath dışında + çarpışma önleyici dikey kaydırma) */}
+          <g>
+            {(() => {
+              const placed = seasonalVectors.map((sv) => {
+                const x2 = xOfT(sv.maxT);
+                const y2 = yOfW(sv.wDay);
+                const anchor: 'start' | 'end' =
+                  sv.season === 'winter' || x2 > PAD_L + PLOT_W - 76 ? 'end' : 'start';
+                const x =
+                  anchor === 'end'
+                    ? Math.max(PAD_L + 66, x2 - 6)
+                    : Math.min(PAD_L + PLOT_W - 6, x2 + 6);
+                let y =
+                  sv.season === 'autumn'
+                    ? y2 - 11
+                    : sv.season === 'spring'
+                      ? y2 + 14
+                      : sv.season === 'winter'
+                        ? y2 - 8
+                        : y2 + 3;
+                y = Math.max(PAD_T + 14, Math.min(PAD_T + PLOT_H - 8, y));
+                return { sv, x, y, anchor };
+              });
+              // Çakışan mevsim etiketlerini birbirinden dikeyde ayır
+              for (let i = 0; i < placed.length; i++) {
+                for (let j = i + 1; j < placed.length; j++) {
+                  const a = placed[i];
+                  const b = placed[j];
+                  if (Math.abs(a.x - b.x) < 76 && Math.abs(a.y - b.y) < 13) {
+                    if (a.y <= b.y) {
+                      a.y = Math.max(PAD_T + 14, a.y - 7);
+                      b.y = Math.min(PAD_T + PLOT_H - 8, b.y + 7);
+                    } else {
+                      a.y = Math.min(PAD_T + PLOT_H - 8, a.y + 7);
+                      b.y = Math.max(PAD_T + 14, b.y - 7);
+                    }
+                  }
+                }
+              }
+              return placed.map(({ sv, x, y, anchor }) => (
+                <text
+                  key={`lbl-${sv.season}`}
+                  x={x}
+                  y={y}
+                  textAnchor={anchor}
+                  fontSize={8.8}
+                  fontWeight={800}
+                  fill={sv.style.stroke}
+                  paintOrder="stroke"
+                  stroke="#FFFFFF"
+                  strokeWidth={3.2}
+                  strokeLinejoin="round"
+                  fontFamily="JetBrains Mono, monospace"
+                >
+                  {sv.style.short} ({sv.maxT}°C)
+                </text>
+              ));
+            })()}
           </g>
 
           {/* Eksen Başlıkları */}

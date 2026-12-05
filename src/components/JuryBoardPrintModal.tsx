@@ -30,6 +30,11 @@ interface JuryBoardPrintModalProps {
   evaluatedMaterials: EvaluatedMaterial[];
   recommendedMaterialsMap: Record<MaterialCategoryKey, string>;
   snapshot3DDataUrl: string | null;
+  effectiveSoilClass?: 'ZB' | 'ZC' | 'ZD' | 'ZE';
+  effectiveSlopePct?: number;
+  unitMassRangeKgM2?: { min: number; max: number };
+  recommendedFoundation?: string;
+  recommendedStructure?: string;
   onClose: () => void;
 }
 
@@ -57,6 +62,11 @@ export const JuryBoardPrintModal: React.FC<JuryBoardPrintModalProps> = ({
   evaluatedMaterials,
   recommendedMaterialsMap,
   snapshot3DDataUrl,
+  effectiveSoilClass,
+  effectiveSlopePct,
+  unitMassRangeKgM2,
+  recommendedFoundation,
+  recommendedStructure,
   onClose,
 }) => {
   const [paperSize, setPaperSize] = useState<'A3' | 'A4'>('A3');
@@ -91,8 +101,13 @@ export const JuryBoardPrintModal: React.FC<JuryBoardPrintModalProps> = ({
   const pressureHpa = useMemo(() => calcBarometricPressureHpa(city.elevationM), [city.elevationM]);
 
   const activeFacadeAzimuth = (((180 - Math.round(orientationDeg)) % 360) + 360) % 360;
-  const minTons = Math.round((sm.recommendedUnitMassKgM2.min * targetAreaM2) / 1000);
-  const maxTons = Math.round((sm.recommendedUnitMassKgM2.max * targetAreaM2) / 1000);
+  const effSoil = effectiveSoilClass ?? sm.estimatedTbdyClass;
+  const effSlope = effectiveSlopePct ?? tp.slopePct;
+  const effMass = unitMassRangeKgM2 ?? sm.recommendedUnitMassKgM2;
+  const effFound = recommendedFoundation ?? sm.recommendedFoundation;
+  const effStruct = recommendedStructure ?? sm.recommendedStructure;
+  const minTons = Math.round((effMass.min * targetAreaM2) / 1000);
+  const maxTons = Math.round((effMass.max * targetAreaM2) / 1000);
   const todayStr = new Date().toLocaleDateString('tr-TR');
 
   // Mini Givoni SVG geometri yardımcıları (tam genişlik oranlı)
@@ -226,7 +241,7 @@ export const JuryBoardPrintModal: React.FC<JuryBoardPrintModalProps> = ({
             <div>
               <span className="text-stone-500 block">RAKIM / EĞİM</span>
               <strong>
-                {tp.elevationM} m · %{tp.slopePct}
+                {tp.elevationM} m · %{effSlope}
               </strong>
             </div>
             <div>
@@ -409,14 +424,14 @@ export const JuryBoardPrintModal: React.FC<JuryBoardPrintModalProps> = ({
             </div>
             <div>
               <strong className="text-[#181816]">Zemin &amp; Yapısal Kütle (TBDY 2018):</strong>{' '}
-              {sm.soilTypeTitle} ({sm.estimatedTbdyClass}) · Birim kütle{' '}
+              {sm.soilTypeTitle} ({effSoil}) · Birim kütle{' '}
               <strong>
-                {sm.recommendedUnitMassKgM2.min}–{sm.recommendedUnitMassKgM2.max} kg/m²
+                {effMass.min}–{effMass.max} kg/m²
               </strong>{' '}
               (Toplam {minTons.toLocaleString('tr-TR')}–{maxTons.toLocaleString('tr-TR')} ton)
             </div>
             <div className="pt-1 border-t border-stone-200 text-[10px] text-stone-600">
-              <strong>Temel / Strüktür:</strong> {sm.recommendedFoundation} / {sm.recommendedStructure}
+              <strong>Temel / Strüktür:</strong> {effFound} / {effStruct}
             </div>
           </div>
         </div>

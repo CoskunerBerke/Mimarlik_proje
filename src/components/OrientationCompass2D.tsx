@@ -370,8 +370,11 @@ export const OrientationCompass2D: React.FC<OrientationCompass2DProps> = ({
                     onClick={() => onChangeRotationDeg(guidance.recommendedRotationDeg)}
                     className="px-2 py-0.5 bg-[#181816] text-white text-[11px] font-semibold inline-flex items-center gap-1"
                   >
-                    <RotateCcw className="w-3 h-3" /> İdeal Açıya Al (+
-                    {guidance.recommendedRotationDeg}°)
+                    <RotateCcw className="w-3 h-3" /> İdeal Açıya Al (
+                    {guidance.recommendedRotationDeg > 0
+                      ? `+${guidance.recommendedRotationDeg}°`
+                      : `${guidance.recommendedRotationDeg}°`}
+                    )
                   </button>
                 )}
               </div>

@@ -326,12 +326,15 @@ export async function parseOneBuildingEpwOrZipFile(file: File): Promise<ParsedEp
     if (Number.isFinite(ghi) && ghi >= 0 && ghi < 2000) {
       b.ghiSumWh += ghi;
       totalGhiWh += ghi;
-    }
-    if (Number.isFinite(dni) && dni > 25 && dni < 1500) {
-      b.dirNormPos.push(dni);
-    }
-    if (Number.isFinite(dhi) && dhi > 15 && dhi < 1200) {
-      b.diffHorPos.push(dhi);
+      // Tüm gündüz saatlerini (bulutlu saatler dahil) ortalamaya katarak kış DNI şişmesini önle
+      if (ghi > 10) {
+        if (Number.isFinite(dni) && dni >= 0 && dni < 1500) {
+          b.dirNormPos.push(dni);
+        }
+        if (Number.isFinite(dhi) && dhi >= 0 && dhi < 1200) {
+          b.diffHorPos.push(dhi);
+        }
+      }
     }
 
     if (Number.isFinite(wSpd) && wSpd >= 0 && wSpd < 80) {
@@ -360,7 +363,8 @@ export async function parseOneBuildingEpwOrZipFile(file: File): Promise<ParsedEp
   let cdd = 0;
   for (const dm of dailyMeanMap.values()) {
     const meanT = dm.sum / Math.max(1, dm.count);
-    if (meanT < 18) hdd += 18 - meanT;
+    // Türkiye MGM / Eurostat ısıtma eşiği (T_ort < 15°C iken 18°C tabanlı HDD birikimi — ERA5 ile tam eşleşir)
+    if (meanT < 15) hdd += 18 - meanT;
     if (meanT > 22) cdd += meanT - 22;
   }
   hdd = Math.round(hdd);
@@ -396,8 +400,8 @@ export async function parseOneBuildingEpwOrZipFile(file: File): Promise<ParsedEp
       windSpeedMs: Number(avg(b.windSpeeds).toFixed(1)),
       windDirectionDeg: dom.azimuthDeg,
       windLabel,
-      directRadiationWm2: Math.round(Math.min(920, Math.max(220, avg(b.dirNormPos) * 1.15 || 520))),
-      diffuseRadiationWm2: Math.round(Math.min(420, Math.max(90, avg(b.diffHorPos) * 1.15 || 160))),
+      directRadiationWm2: Math.round(Math.min(920, Math.max(120, avg(b.dirNormPos) || 460))),
+      diffuseRadiationWm2: Math.round(Math.min(420, Math.max(60, avg(b.diffHorPos) || 140))),
       precipitationMm: Math.round(b.precipMm),
     };
   };

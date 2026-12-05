@@ -57,6 +57,7 @@ interface Viewport3DProps {
   activeMaterialWallColor: string;
   activeMaterialRoofColor: string;
   exportTrigger: number;
+  onExportComplete?: () => void;
   terrainGrid3x3M?: [number, number, number, number, number, number, number, number, number];
   nativeSlopePct?: number;
   effectiveSlopePct?: number;
@@ -686,6 +687,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   activeMaterialWallColor,
   activeMaterialRoofColor,
   exportTrigger,
+  onExportComplete,
   terrainGrid3x3M,
   nativeSlopePct = 0,
   effectiveSlopePct = 0,
@@ -1135,6 +1137,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         targetGroundY - bbox.min.y,
         imported3DModel.offsetZ - bCenter.z
       );
+      modelHolder.userData.isImportedModel = true;
       massRoot.add(modelHolder);
     }
 
@@ -1545,7 +1548,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       blockGroup.add(edges);
 
       // SOYUT KÜTLE MAKETİ VEYA ZON DİYAGRAMI MODU: Cephe/pencere/balkon dikte etmeden salt mimari hacim ve kat izi
-      if (isAbstractOrZoning || b.glazingStyle === 'abstract_solid') {
+      if (isAbstractOrZoning) {
         const scoreLineMat = new THREE.LineBasicMaterial({
           color: visualMode === 'zoning' ? 0x1c1917 : 0xa8a29e,
           transparent: true,
@@ -1575,8 +1578,8 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           blockGroup.add(selRing);
         }
 
-        // Soyut modda yalnızca kullanıcı özellikle eğimli bir çatı seçtiyse yalın maket çatısını göster
-        if (b.roofType !== 'flat_abstract') {
+        // Soyut modda eğimli çatı seçildiyse veya çatıya PV panel eklendiyse üst örtüyü göster
+        if (b.roofType !== 'flat_abstract' || b.hasPvPanels) {
           const roofGrp = buildParametricRoofGroup(b, baseColor, roofColor);
           blockGroup.add(roofGrp);
         }
@@ -1897,6 +1900,10 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         });
       };
       collectMeshes(orientedBuildingGroup);
+      // Kullanıcının yüklediği .OBJ / .GLB / .STL 3D modeli de güneşlenme gölge analizine dahil et
+      for (const ch of massRoot.children) {
+        if (ch.userData?.isImportedModel) collectMeshes(ch);
+      }
       if (showOsmContext && osmContextGroup.children.length > 0) {
         collectMeshes(osmContextGroup);
       }
@@ -2213,9 +2220,13 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     seasonStats.windSpeedMs,
   ]);
 
-  // 4. 3D OBJ Dışa Aktarma (Rhino / SketchUp / Blender / Revit uyumlu)
+  // 4. 3D OBJ Dışa Aktarma (Tek seferlik tetikleme — sekme/şehir değişince asla tekrar inmez)
+  const lastExportTriggerRef = useRef(exportTrigger);
   useEffect(() => {
-    if (exportTrigger === 0 || !massRootRef.current) return;
+    if (exportTrigger === 0 || exportTrigger === lastExportTriggerRef.current || !massRootRef.current) {
+      return;
+    }
+    lastExportTriggerRef.current = exportTrigger;
     const exporter = new OBJExporter();
     const objText = exporter.parse(massRootRef.current);
     const blob = new Blob([objText], { type: 'text/plain;charset=utf-8' });
@@ -2225,7 +2236,8 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     a.download = `iklimform_${city.id}_3d_kutle.obj`;
     a.click();
     URL.revokeObjectURL(url);
-  }, [exportTrigger, city.id]);
+    onExportComplete?.();
+  }, [exportTrigger, city.id, onExportComplete]);
 
   const setCameraPreset = (preset: 'iso' | 'top' | 'south' | 'east') => {
     const cam = cameraRef.current;

@@ -267,12 +267,27 @@ export const App: React.FC = () => {
   const [funcKey, setFuncKey] = useState<BuildingFunctionKey>('education');
   const [customFuncTitle, setCustomFuncTitle] = useState<string>('');
   const [targetAreaM2, setTargetAreaM2] = useState<number>(3800);
+  const [areaInputText, setAreaInputText] = useState<string>('3800');
   const [userBuildingPrompt, setUserBuildingPrompt] = useState<string>('');
 
-  // Canlı Analiz Durumu ve 5 Sekmeli Temiz Stüdyo Çalışma Alanı
+  // targetAreaM2 slider/preset ile değişince metin kutusunu senkron tut
+  useEffect(() => {
+    setAreaInputText(String(targetAreaM2));
+  }, [targetAreaM2]);
+
+  const commitAreaInputText = useCallback(() => {
+    const parsed = Number(areaInputText);
+    const safe = Number.isFinite(parsed) ? Math.min(50000, Math.max(120, Math.round(parsed))) : targetAreaM2;
+    setTargetAreaM2(safe);
+    setAreaInputText(String(safe));
+  }, [areaInputText, targetAreaM2]);
+
+  // Canlı Analiz Durumu ve 4 Sade Sekmeli Çalışma Alanı
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [bundle, setBundle] = useState<VerifiedSiteBundle | null>(null);
+  const [overrideSoilClass, setOverrideSoilClass] = useState<'AUTO' | 'ZB' | 'ZC' | 'ZD' | 'ZE'>('AUTO');
+  const [overrideSlopePct, setOverrideSlopePct] = useState<string>('');
   const [isSetupExpanded, setIsSetupExpanded] = useState(true);
   const [showAdvancedSetup, setShowAdvancedSetup] = useState(false);
   const [activeReportTab, setActiveReportTab] = useState<ReportTabKey>('overview');
@@ -338,6 +353,17 @@ export const App: React.FC = () => {
   const [exportTrigger, setExportTrigger] = useState(0);
   const [osmBuildings, setOsmBuildings] = useState<OsmBuildingFootprint[]>([]);
   const [osmLoading, setOsmLoading] = useState(false);
+
+  // Şehir/parsel değişince eski saha zemin/eğim girişlerini sıfırla (başka şehre sızmasın)
+  useEffect(() => {
+    setOverrideSoilClass('AUTO');
+    setOverrideSlopePct('');
+  }, [bundle?.cityProfile.lat, bundle?.cityProfile.lng]);
+
+  // Şehir, kütle veya dönüş açısı değişince eski 3D PDF görselini temizle (bayat görsel sızmasın)
+  useEffect(() => {
+    setSnapshot3DDataUrl(null);
+  }, [bundle, blocks, generatedOrientationDeg]);
 
   // Seçili parselin çevresindeki (135m yarıçap) gerçek OpenStreetMap binalarını arka planda çek
   useEffect(() => {
@@ -851,6 +877,9 @@ export const App: React.FC = () => {
       setBundle(verified);
       setActiveEpwBadge(null);
       setIsSetupExpanded(false);
+      if (userBuildingPrompt.trim().length > 0) {
+        setParametricConfig((prev) => ({ ...prev, archetype: 'auto_climate' }));
+      }
 
       const recs = generateTypologyRecommendations(
         verified.cityProfile,
@@ -897,10 +926,33 @@ export const App: React.FC = () => {
     );
   }, [bundle, funcKey, targetAreaM2]);
 
+  const effectiveSoilClass: 'ZB' | 'ZC' | 'ZD' | 'ZE' = useMemo(() => {
+    if (!bundle) return 'ZC';
+    return overrideSoilClass === 'AUTO' ? bundle.soilAndMass.estimatedTbdyClass : overrideSoilClass;
+  }, [bundle, overrideSoilClass]);
+
+  const effectiveSlopePct = useMemo(() => {
+    if (!bundle) return 0;
+    return overrideSlopePct.trim() !== '' && !Number.isNaN(Number(overrideSlopePct))
+      ? Math.max(0, Number(overrideSlopePct))
+      : bundle.topography.slopePct;
+  }, [bundle, overrideSlopePct]);
+
+  const effectiveMassCalc = useMemo(() => {
+    if (!bundle) return null;
+    const sm = bundle.soilAndMass;
+    return computeSoilMassRecommendation(
+      effectiveSoilClass,
+      sm.seismicHazardLevel,
+      sm.seismicCount100km,
+      sm.maxHistoricalMag
+    );
+  }, [bundle, effectiveSoilClass]);
+
   const preferLightweight = useMemo(() => {
-    if (!bundle) return false;
-    return bundle.soilAndMass.recommendedUnitMassKgM2.max <= 850;
-  }, [bundle]);
+    if (!effectiveMassCalc) return false;
+    return effectiveMassCalc.recommendedUnitMassKgM2.max <= 850;
+  }, [effectiveMassCalc]);
 
   const evaluatedMaterials = useMemo(() => {
     if (!bundle) return [];
@@ -935,8 +987,11 @@ export const App: React.FC = () => {
     const liveM = computeLiveMassingMetrics(blocks);
     const nearestOb = findNearestOneBuildingStations(city.lat, city.lng, 1)[0];
 
-    const minTotalTon = Math.round((sm.recommendedUnitMassKgM2.min * targetAreaM2) / 1000);
-    const maxTotalTon = Math.round((sm.recommendedUnitMassKgM2.max * targetAreaM2) / 1000);
+    const effMass = effectiveMassCalc?.recommendedUnitMassKgM2 ?? sm.recommendedUnitMassKgM2;
+    const effFound = effectiveMassCalc?.recommendedFoundation ?? sm.recommendedFoundation;
+    const effStruct = effectiveMassCalc?.recommendedStructure ?? sm.recommendedStructure;
+    const minTotalTon = Math.round((effMass.min * targetAreaM2) / 1000);
+    const maxTotalTon = Math.round((effMass.max * targetAreaM2) / 1000);
 
     const md = `# İKLİMFORM — İklimsel Konfor, Nem-Kütle, TS 825:2024 ve Yalın Kütle Oryantasyonu Etüt Raporu
 
@@ -968,10 +1023,10 @@ ${summerUtci ? `- **Dış Mekan Yaz UTCI (Açık Güneş vs. Gölgeli Avlu):** A
 - **Aktif Soyut Kütle Özeti:** ${generatedSummaryTitle} (${blocks.length} kütle, Taban: ${liveM.footprintM2} m², S/V: ${liveM.svRatio}, Aktif Cephe: ${(((180 - Math.round(generatedOrientationDeg)) % 360) + 360) % 360}°)
 
 ## 4. Topoğrafya, Zemin Yapısı ve Yapısal Kütle Sınırı
-- **Arazi Eğimi ve Bakısı:** %${tp.slopePct} (${tp.slopeDeg}°) — ${tp.aspectLabel}
-- **Jeolojik Birim & Zemin:** ${sm.geologicAgeTr} — ${sm.soilTypeTitle} (TBDY 2018 Ön Sınıf: ${sm.estimatedTbdyClass})
-- **Önerilen Birim Yapısal Kütle:** ${sm.recommendedUnitMassKgM2.min}–${sm.recommendedUnitMassKgM2.max} kg/m² (${targetAreaM2} m² için toplam **${minTotalTon}–${maxTotalTon} ton**)
-- **Önerilen Temel ve Taşıyıcı Sistem:** ${sm.recommendedFoundation} / ${sm.recommendedStructure}
+- **Arazi Eğimi ve Bakısı:** %${effectiveSlopePct} (${tp.slopeDeg}°) — ${tp.aspectLabel}
+- **Jeolojik Birim & Zemin:** ${sm.geologicAgeTr} — ${sm.soilTypeTitle} (TBDY 2018 Sınıf: ${effectiveSoilClass})
+- **Önerilen Birim Yapısal Kütle:** ${effMass.min}–${effMass.max} kg/m² (${targetAreaM2} m² için toplam **${minTotalTon}–${maxTotalTon} ton**)
+- **Önerilen Temel ve Taşıyıcı Sistem:** ${effFound} / ${effStruct}
 
 ## Doğrulanabilir Veri Kaynakları
 1. Climate.OneBuilding.Org WMO Region 6 TUR_Turkiye TMYx Arşivi: ${ONEBUILDING_TURKIYE_INDEX_URL}
@@ -1058,7 +1113,7 @@ ${summerUtci ? `- **Dış Mekan Yaz UTCI (Açık Güneş vs. Gölgeli Avlu):** A
                 <span className="font-bold text-[#15803D]">● İncelenen Arsa</span>
                 <span>Rakım {bundle.topography.elevationM} m</span>
                 <span>·</span>
-                <span>Eğim %{bundle.topography.slopePct}</span>
+                <span>Eğim %{effectiveSlopePct}</span>
                 <span>·</span>
                 <span>TS 825:2024 ({bundle.cityProfile.ts825Zone}. Bölge)</span>
               </div>
@@ -1381,10 +1436,18 @@ ${summerUtci ? `- **Dış Mekan Yaz UTCI (Açık Güneş vs. Gölgeli Avlu):** A
                     min={120}
                     max={50000}
                     step={50}
-                    value={targetAreaM2}
-                    onChange={(e) =>
-                      setTargetAreaM2(Math.max(120, Number(e.target.value) || 1000))
-                    }
+                    value={areaInputText}
+                    onChange={(e) => {
+                      setAreaInputText(e.target.value);
+                      const n = Number(e.target.value);
+                      if (Number.isFinite(n) && n >= 120 && n <= 50000) {
+                        setTargetAreaM2(Math.round(n));
+                      }
+                    }}
+                    onBlur={commitAreaInputText}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') commitAreaInputText();
+                    }}
                     className="w-24 bg-white border border-stone-300 px-2.5 py-1.5 text-sm font-bold text-right"
                   />
                   <span className="text-xs font-semibold text-stone-600">m²</span>
@@ -1584,7 +1647,7 @@ ${summerUtci ? `- **Dış Mekan Yaz UTCI (Açık Güneş vs. Gölgeli Avlu):** A
         {/* =================================================================== */}
         {/* 4 SADE VE ANLAŞILIR SEKME ÇUBUĞU                                    */}
         {/* =================================================================== */}
-        {bundle && recommendations.length > 0 && assemblySummary && (
+        {bundle && recommendations.length > 0 && assemblySummary && effectiveMassCalc && (
           <>
             <div
               role="tablist"
@@ -1707,6 +1770,13 @@ ${summerUtci ? `- **Dış Mekan Yaz UTCI (Açık Güneş vs. Gölgeli Avlu):** A
             setExportTrigger={setExportTrigger}
             osmBuildings={osmBuildings}
             osmLoading={osmLoading}
+            overrideSoilClass={overrideSoilClass}
+            setOverrideSoilClass={setOverrideSoilClass}
+            overrideSlopePct={overrideSlopePct}
+            setOverrideSlopePct={setOverrideSlopePct}
+            effectiveSoilClass={effectiveSoilClass}
+            effectiveSlopePct={effectiveSlopePct}
+            effectiveMassCalc={effectiveMassCalc}
           />
           </>
         )}
@@ -1764,6 +1834,11 @@ ${summerUtci ? `- **Dış Mekan Yaz UTCI (Açık Güneş vs. Gölgeli Avlu):** A
           evaluatedMaterials={evaluatedMaterials}
           recommendedMaterialsMap={recommendedMaterialsMap}
           snapshot3DDataUrl={snapshot3DDataUrl}
+          effectiveSoilClass={effectiveSoilClass}
+          effectiveSlopePct={effectiveSlopePct}
+          unitMassRangeKgM2={effectiveMassCalc?.recommendedUnitMassKgM2}
+          recommendedFoundation={effectiveMassCalc?.recommendedFoundation}
+          recommendedStructure={effectiveMassCalc?.recommendedStructure}
           onClose={() => setShowJuryBoard(false)}
         />
       )}
@@ -1833,6 +1908,13 @@ interface ReportSectionsProps {
   setExportTrigger: React.Dispatch<React.SetStateAction<number>>;
   osmBuildings: OsmBuildingFootprint[];
   osmLoading: boolean;
+  overrideSoilClass: 'AUTO' | 'ZB' | 'ZC' | 'ZD' | 'ZE';
+  setOverrideSoilClass: (v: 'AUTO' | 'ZB' | 'ZC' | 'ZD' | 'ZE') => void;
+  overrideSlopePct: string;
+  setOverrideSlopePct: (v: string) => void;
+  effectiveSoilClass: 'ZB' | 'ZC' | 'ZD' | 'ZE';
+  effectiveSlopePct: number;
+  effectiveMassCalc: ReturnType<typeof computeSoilMassRecommendation>;
 }
 
 const FACADE_SWATCHES: Array<{ label: string; hex: string; glazing?: MassBlock['glazingStyle'] }> = [
@@ -1904,6 +1986,13 @@ const ReportSections: React.FC<ReportSectionsProps> = ({
   setExportTrigger,
   osmBuildings,
   osmLoading,
+  overrideSoilClass,
+  setOverrideSoilClass,
+  overrideSlopePct,
+  setOverrideSlopePct,
+  effectiveSoilClass,
+  effectiveSlopePct,
+  effectiveMassCalc,
 }) => {
   const city = bundle.cityProfile;
   const tp = bundle.topography;
@@ -1920,33 +2009,20 @@ const ReportSections: React.FC<ReportSectionsProps> = ({
     setAdjustedPin(null);
   }, [city.lat, city.lng]);
 
+  const [showOverviewMap, setShowOverviewMap] = useState(false);
+  const [showShapePanel, setShowShapePanel] = useState(
+    () => studioMode !== 'auto' || Boolean(planUnderlay) || Boolean(imported3DModel)
+  );
+  useEffect(() => {
+    if (studioMode !== 'auto' || planUnderlay || imported3DModel) {
+      setShowShapePanel(true);
+    }
+  }, [studioMode, planUnderlay, imported3DModel]);
   const [showFieldOverride, setShowFieldOverride] = useState(false);
   const [showAdvancedBlock, setShowAdvancedBlock] = useState(false);
   const [showRoomProgram, setShowRoomProgram] = useState(false);
   const [showAcademicClimate, setShowAcademicClimate] = useState(false);
   const [showTechnicalSoilTs, setShowTechnicalSoilTs] = useState(false);
-  const [overrideSoilClass, setOverrideSoilClass] = useState<'AUTO' | 'ZB' | 'ZC' | 'ZD' | 'ZE'>(
-    'AUTO'
-  );
-  const [overrideSlopePct, setOverrideSlopePct] = useState<string>('');
-
-  const effectiveSoilClass =
-    overrideSoilClass === 'AUTO' ? sm.estimatedTbdyClass : overrideSoilClass;
-  const effectiveSlopePct =
-    overrideSlopePct.trim() !== '' && !Number.isNaN(Number(overrideSlopePct))
-      ? Math.max(0, Number(overrideSlopePct))
-      : tp.slopePct;
-
-  const effectiveMassCalc = useMemo(
-    () =>
-      computeSoilMassRecommendation(
-        effectiveSoilClass,
-        sm.seismicHazardLevel,
-        sm.seismicCount100km,
-        sm.maxHistoricalMag
-      ),
-    [effectiveSoilClass, sm.seismicHazardLevel, sm.seismicCount100km, sm.maxHistoricalMag]
-  );
 
   const activeRec =
     recommendations.find((r) => r.key === activeTypologyKey) || recommendations[0];
@@ -2127,41 +2203,54 @@ const ReportSections: React.FC<ReportSectionsProps> = ({
             latitudeDeg={city.lat}
           />
 
-          {/* UYDU HARİTASI (ARSA KONUM TEYİDİ) */}
-          <section className="bg-white border border-stone-200 p-4 sm:p-6 space-y-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+          {/* UYDU HARİTASI (Tek Tıkla Açılır — Sekme 1 Sade & Hızlı Kalır) */}
+          <section className="bg-white border border-stone-200">
+            <button
+              type="button"
+              onClick={() => setShowOverviewMap((v) => !v)}
+              className="w-full px-4 sm:px-6 py-3.5 flex items-center justify-between text-left hover:bg-stone-50 transition"
+            >
               <div>
-                <h3 className="text-sm sm:text-base font-bold text-[#181816]">
-                  Seçtiğin Arsa Haritada Tam Burası
+                <h3 className="text-sm font-bold text-[#181816] flex items-center gap-1.5">
+                  <MapPin className="w-4 h-4 text-[#C85A17]" />
+                  Haritada Arsanın Yerini Gör / Kaydır
                 </h3>
-                <p className="text-xs text-stone-500">
-                  Yanlış bir yere geldiyse haritada kendi arsanın üstüne tıklayıp pini taşıyabilirsin.
+                <p className="text-xs text-stone-500 mt-0.5">
+                  Konum: {city.lat.toFixed(5)}°K, {city.lng.toFixed(5)}°D — Pini başka bir arsaya
+                  taşımak için aç.
                 </p>
               </div>
-              <span className="font-mono text-[11px] text-stone-500">
-                {city.lat.toFixed(5)}°K, {city.lng.toFixed(5)}°D
-              </span>
-            </div>
-            <SiteMapPicker
-              lat={adjustedPin ? adjustedPin.lat : city.lat}
-              lng={adjustedPin ? adjustedPin.lng : city.lng}
-              interactivePick={true}
-              defaultLayer="satellite"
-              heightClass="h-64"
-              onPickCoordinate={(lat, lng) => setAdjustedPin({ lat, lng })}
-            />
-            {adjustedPin && (
-              <div className="bg-amber-50 border border-amber-300 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-                <span className="text-amber-950 font-medium">
-                  Haritada yeni bir nokta işaretledin.
-                </span>
-                <button
-                  type="button"
-                  onClick={() => onRelocateExactPin(adjustedPin.lat, adjustedPin.lng)}
-                  className="px-3.5 py-1.5 bg-[#181816] hover:bg-stone-800 text-white font-bold transition whitespace-nowrap"
-                >
-                  Bu Yeni Noktaya Göre Yenile
-                </button>
+              {showOverviewMap ? (
+                <ChevronUp className="w-4 h-4 shrink-0" />
+              ) : (
+                <ChevronDown className="w-4 h-4 shrink-0" />
+              )}
+            </button>
+
+            {showOverviewMap && (
+              <div className="p-4 sm:p-6 pt-2 border-t border-stone-200 space-y-2.5">
+                <SiteMapPicker
+                  lat={adjustedPin ? adjustedPin.lat : city.lat}
+                  lng={adjustedPin ? adjustedPin.lng : city.lng}
+                  interactivePick={true}
+                  defaultLayer="satellite"
+                  heightClass="h-64"
+                  onPickCoordinate={(lat, lng) => setAdjustedPin({ lat, lng })}
+                />
+                {adjustedPin && (
+                  <div className="bg-amber-50 border border-amber-300 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="text-amber-950 font-medium">
+                      Haritada yeni bir nokta işaretledin.
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onRelocateExactPin(adjustedPin.lat, adjustedPin.lng)}
+                      className="px-3.5 py-1.5 bg-[#181816] hover:bg-stone-800 text-white font-bold transition whitespace-nowrap"
+                    >
+                      Bu Yeni Noktaya Göre Yenile
+                    </button>
+                  </div>
+                )}
               </div>
             )}
           </section>
@@ -2205,68 +2294,114 @@ const ReportSections: React.FC<ReportSectionsProps> = ({
         {(show3DStudio || true) && (
           <div className="p-3.5 sm:p-6 pt-4 space-y-4 sm:space-y-5">
 
-            {/* 3 SADE KULLANIM MODU */}
+            {/* 3 SADE KULLANIM MODU (Tıklayınca açılır — İlk açılışta 3D Model HEMEN ÜSTTE görünür!) */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               <button
                 type="button"
-                onClick={() => setStudioMode('auto')}
-                className={`p-3 text-left border transition ${
-                  studioMode === 'auto'
+                onClick={() => {
+                  if (studioMode === 'auto' && showShapePanel) {
+                    setShowShapePanel(false);
+                  } else {
+                    setStudioMode('auto');
+                    setShowShapePanel(true);
+                  }
+                }}
+                className={`p-3 text-left border transition flex items-center justify-between gap-2 ${
+                  studioMode === 'auto' && showShapePanel
                     ? 'bg-[#181816] text-white border-[#181816]'
                     : 'bg-[#FAF9F6] text-[#181816] border-stone-300 hover:bg-stone-100'
                 }`}
               >
-                <div className="text-xs font-bold">1. Hazır Şekil Seç veya Yaz</div>
-                <div
-                  className={`text-[11px] mt-0.5 ${
-                    studioMode === 'auto' ? 'text-stone-300' : 'text-stone-500'
-                  }`}
-                >
-                  L, U, Avlulu, 3 blok gibi şekilleri tek tıkla dene
+                <div>
+                  <div className="text-xs font-bold">1. Bina Şekli Seç / Tarif Et</div>
+                  <div
+                    className={`text-[11px] mt-0.5 ${
+                      studioMode === 'auto' && showShapePanel ? 'text-stone-300' : 'text-stone-500'
+                    }`}
+                  >
+                    L, U, Avlulu, 3 blok veya Türkçe yaz
+                  </div>
                 </div>
+                {studioMode === 'auto' && showShapePanel ? (
+                  <ChevronUp className="w-4 h-4 shrink-0" />
+                ) : (
+                  <ChevronDown className="w-4 h-4 shrink-0" />
+                )}
               </button>
 
               <button
                 type="button"
-                onClick={() => setStudioMode('custom_build')}
-                className={`p-3 text-left border transition ${
-                  studioMode === 'custom_build'
+                onClick={() => {
+                  if (studioMode === 'custom_build' && showShapePanel) {
+                    setShowShapePanel(false);
+                  } else {
+                    setStudioMode('custom_build');
+                    setShowShapePanel(true);
+                  }
+                }}
+                className={`p-3 text-left border transition flex items-center justify-between gap-2 ${
+                  studioMode === 'custom_build' && showShapePanel
                     ? 'bg-[#181816] text-white border-[#181816]'
                     : 'bg-[#FAF9F6] text-[#181816] border-stone-300 hover:bg-stone-100'
                 }`}
               >
-                <div className="text-xs font-bold">2. Kareli Arsada Elle Çiz</div>
-                <div
-                  className={`text-[11px] mt-0.5 ${
-                    studioMode === 'custom_build' ? 'text-stone-300' : 'text-stone-500'
-                  }`}
-                >
-                  Arsa üzerinde kendi bloklarını çiz ve taşı
+                <div>
+                  <div className="text-xs font-bold">2. Kareli Arsada Elle Çiz</div>
+                  <div
+                    className={`text-[11px] mt-0.5 ${
+                      studioMode === 'custom_build' && showShapePanel
+                        ? 'text-stone-300'
+                        : 'text-stone-500'
+                    }`}
+                  >
+                    Kendi bloklarını çiz ve taşı
+                  </div>
                 </div>
+                {studioMode === 'custom_build' && showShapePanel ? (
+                  <ChevronUp className="w-4 h-4 shrink-0" />
+                ) : (
+                  <ChevronDown className="w-4 h-4 shrink-0" />
+                )}
               </button>
 
               <button
                 type="button"
-                onClick={() => setStudioMode('upload')}
-                className={`p-3 text-left border transition ${
-                  studioMode === 'upload'
+                onClick={() => {
+                  if (studioMode === 'upload' && showShapePanel) {
+                    setShowShapePanel(false);
+                  } else {
+                    setStudioMode('upload');
+                    setShowShapePanel(true);
+                  }
+                }}
+                className={`p-3 text-left border transition flex items-center justify-between gap-2 ${
+                  studioMode === 'upload' && showShapePanel
                     ? 'bg-[#181816] text-white border-[#181816]'
                     : 'bg-[#FAF9F6] text-[#181816] border-stone-300 hover:bg-stone-100'
                 }`}
               >
-                <div className="text-xs font-bold">3. Proje Dosyası Yükle</div>
-                <div
-                  className={`text-[11px] mt-0.5 ${
-                    studioMode === 'upload' ? 'text-stone-300' : 'text-stone-500'
-                  }`}
-                >
-                  Elindeki .PDF, .DXF veya 3D dosyayı arsaya koy
+                <div>
+                  <div className="text-xs font-bold">3. Proje Dosyası Yükle</div>
+                  <div
+                    className={`text-[11px] mt-0.5 ${
+                      studioMode === 'upload' && showShapePanel
+                        ? 'text-stone-300'
+                        : 'text-stone-500'
+                    }`}
+                  >
+                    .PDF, .DXF veya 3D dosya yükle
+                  </div>
                 </div>
+                {studioMode === 'upload' && showShapePanel ? (
+                  <ChevronUp className="w-4 h-4 shrink-0" />
+                ) : (
+                  <ChevronDown className="w-4 h-4 shrink-0" />
+                )}
               </button>
             </div>
 
             {/* MOD 01 PANELİ: HİBRİT GÖRSEL PARAMETRİK KÜTLE STÜDYOSU + GERÇEK GEMİNİ AI PROMPTU */}
-            {studioMode === 'auto' && (
+            {showShapePanel && studioMode === 'auto' && (
               <ParametricMassingStudio
                 config={parametricConfig}
                 onChangeConfig={onChangeParametricConfig}
@@ -2327,7 +2462,7 @@ const ReportSections: React.FC<ReportSectionsProps> = ({
             </div>
 
             {/* MOD 02 PANELİ: MİMARIN PROJESİNİ SÜRÜKLE-BIRAK (PDF / DXF / 3D / GÖRSEL) */}
-            {studioMode === 'upload' && (
+            {showShapePanel && studioMode === 'upload' && (
               <div className="bg-[#FAF9F6] border border-stone-300 p-4 space-y-4 text-xs">
                 <div
                   onDragOver={(e) => {
@@ -2661,7 +2796,7 @@ const ReportSections: React.FC<ReportSectionsProps> = ({
             )}
 
             {/* MOD 03 PANELİ: PROJESİ OLMAYANLAR İÇİN KENDİ BİNANI KENDİN YAP */}
-            {studioMode === 'custom_build' && (
+            {showShapePanel && studioMode === 'custom_build' && (
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                   <span className="font-bold text-[#181816]">
@@ -2723,8 +2858,9 @@ const ReportSections: React.FC<ReportSectionsProps> = ({
                     onChange={(e) => setSolarHour(Number(e.target.value))}
                     className="flex-1 sm:w-28"
                   />
-                  <strong className="font-mono w-11 text-right shrink-0">
-                    {Math.floor(solarHour)}:00
+                  <strong className="font-mono w-12 text-right shrink-0">
+                    {String(Math.floor(solarHour)).padStart(2, '0')}:
+                    {String(Math.round((solarHour % 1) * 60)).padStart(2, '0')}
                   </strong>
                 </div>
               </div>
@@ -2831,6 +2967,7 @@ const ReportSections: React.FC<ReportSectionsProps> = ({
                   activeMaterialWallColor={activeWallColor}
                   activeMaterialRoofColor={activeRoofColor}
                   exportTrigger={exportTrigger}
+                  onExportComplete={() => setExportTrigger(0)}
                   terrainGrid3x3M={tp.grid3x3M}
                   nativeSlopePct={tp.slopePct}
                   effectiveSlopePct={effectiveSlopePct}
@@ -3814,7 +3951,7 @@ const ReportSections: React.FC<ReportSectionsProps> = ({
                 <strong>TBDY 2018 {effectiveSoilClass}</strong>)
               </div>
               <div>
-                <strong>120 km Çevrede Gerçek Deprem & Yer İvmesi:</strong> M≥4.5 olan{' '}
+                <strong>100 km Çevrede Gerçek Deprem & Yer İvmesi:</strong> M≥4.5 olan{' '}
                 <strong>{sm.seismicCount100km} deprem</strong> (En büyük:{' '}
                 <strong>M {sm.maxHistoricalMag || '<4.5'}</strong>
                 {sm.nearestQuakeKm != null ? `, En yakın: ${sm.nearestQuakeKm} km` : ''} · Tahmini
@@ -4333,7 +4470,7 @@ const ReportSections: React.FC<ReportSectionsProps> = ({
           </li>
           <li>
             4. <strong>Bölgesel Deprem Kayıtları ve Yer İvmesi (PGA):</strong> USGS Earthquake
-            Hazards Program Güncel Kataloğu (120 km yarıçap) & AFAD TBDY 2018 Kütle İlkeleri —{' '}
+            Hazards Program Güncel Kataloğu (100 km yarıçap) & AFAD TBDY 2018 Kütle İlkeleri —{' '}
             <a
               href={`https://earthquake.usgs.gov/fdsnws/event/1/query?format=geojson&latitude=${city.lat.toFixed(
                 5

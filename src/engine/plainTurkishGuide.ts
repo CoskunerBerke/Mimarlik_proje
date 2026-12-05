@@ -59,27 +59,39 @@ export function buildPlainTurkishGuide(
 ): PlainSiteGuide {
   const city: CityClimateProfile = bundle.cityProfile;
   const ce = bundle.climateEvidence;
-  const topWind = ce.annualWindRose[0];
+  const topSummerWind = ce.seasonalWindTop.summer[0] ?? ce.annualWindRose[0];
+  const topWinterWind = ce.seasonalWindTop.winter[0] ?? ce.annualWindRose[0];
   const summerUtci = utciRows.find((u) => u.season === 'summer');
   const winterStats = city.seasons.winter;
   const summerStats = city.seasons.summer;
+  const isColdClimate = city.climateType === 'cold_mountain' || city.heatingDegreeDays >= 3000;
 
-  // 1. YÖN KARARI
+  // 1. YÖN KARARI (Yaz rüzgarı ile kış rüzgarı çelişmesin!)
   const dirAnswer = directionPlainText(hygro.orientation.recommendedRotationDeg);
+  const windSentence = isColdClimate
+    ? topWinterWind
+      ? ` Kışın sert esen ${topWinterWind.name.split(' ')[0]} rüzgarına (%${topWinterWind.frequencyPct}) karşı arka cepheyi kapalı tutup pencereyi Güney’e yoğunlaştır.`
+      : ''
+    : topSummerWind
+      ? ` Yazın serinletici esinti en çok ${topSummerWind.name.split(' ')[0]} yönünden (%${topSummerWind.frequencyPct}) gelir; kışın soğuk ${topWinterWind?.name.split(' ')[0] ?? 'Kuzey'} rüzgarından korunup yazın kontrollü çapraz havalandırma yapabilirsin.`
+      : '';
   const dirWhy =
     `Kışın güneş düşük açıdan geldiği için odalar gün boyu ücretsiz güneş alıp ısınır. ` +
     `Yazın öğleden sonra Batı’dan vuran yakıcı güneşi ise dar yan cepheye vererek evin fırın gibi ısınmasını engellersin.` +
-    (topWind
-      ? ` En çok esen rüzgar ${topWind.name.split(' ')[0]} yönünden (%${topWind.frequencyPct}) geliyor; pencereleri bu esintiyi alacak şekilde açabilirsin.`
-      : '');
+    windSentence;
 
-  // 2. BİNA ŞEKLİ & NEM KARARI
+  // 2. BİNA ŞEKLİ & NEM KARARI (Soğuk iklim kontrolü her zaman kurak-yaz kontrolünden önce gelir!)
   let shapeAnswer = 'Güneye açılan U veya L şeklinde dengeli bir bina yap';
   let shapeWhy =
     `Yazın hava ortalama ${summerStats.avgTempC}°C ve nem %${hygro.summerRhPct}. ` +
     `Kış rüzgarını arkadan kesen, yazın ise ön taraftan hava alabilen yarı açık bir plan en rahat ortamı verir.`;
 
-  if (hygro.summerRhPct >= 64 && summerStats.avgTempC >= 21) {
+  if (isColdClimate) {
+    shapeAnswer = 'Binayı olabildiğince toplu (kompakt) yap; gereksiz girinti çıkıntı bırakma';
+    shapeWhy =
+      `Kışlar çok soğuk (ortalama ${winterStats.avgTempC}°C). Bina ne kadar parçalı olursa dışarıya o kadar çok ısı kaçar. ` +
+      `Kareye yakın, toplu bir form ısınma faturanı ciddi şekilde düşürür.`;
+  } else if (hygro.summerRhPct >= 64 && summerStats.avgTempC >= 21) {
     shapeAnswer = 'Binayı tek kalın blok yapma; ince veya aralardan rüzgar geçen parçalı bloklar yap';
     shapeWhy =
       `Yazın nem yüksek (%${hygro.summerRhPct}) olduğu için durgun hava çok bunaltıcı olur. ` +
@@ -89,11 +101,6 @@ export function buildPlainTurkishGuide(
     shapeWhy =
       `Burası yazın çok sıcak (${summerStats.maxTempC}°C) ama geceleri ${hygro.summerDiurnalRangeC}°C kadar serinliyor. ` +
       `Gölgeli bir iç avlu sıcaklığı ${summerUtci ? `yaklaşık ${summerUtci.shadeCoolingDeltaC}°C` : 'belirgin şekilde'} düşürür; kalın taş/tuğla duvarlar gündüz sıcağını içeri sokmaz.`;
-  } else if (city.climateType === 'cold_mountain' || city.heatingDegreeDays >= 3000) {
-    shapeAnswer = 'Binayı olabildiğince toplu (kompakt) yap; gereksiz girinti çıkıntı bırakma';
-    shapeWhy =
-      `Kışlar çok soğuk (ortalama ${winterStats.avgTempC}°C). Bina ne kadar parçalı olursa dışarıya o kadar çok ısı kaçar. ` +
-      `Kareye yakın, toplu bir form ısınma faturanı ciddi şekilde düşürür.`;
   }
 
   // 3. ARAZİ, ZEMİN & DEPREM KARARI
@@ -177,7 +184,7 @@ export function buildPlainTurkishGuide(
         question: 'Binayı hangi yöne çevirmeliyim?',
         shortAnswer: dirAnswer,
         whySimple: dirWhy,
-        quickNumbers: `Önerilen ön cephe: ${hygro.orientation.mainFacadeAzimuthDeg}° · Hakim rüzgar: ${topWind?.name.split(' ')[0] ?? 'KD'}`,
+        quickNumbers: `Önerilen ön cephe: ${hygro.orientation.mainFacadeAzimuthDeg}° · Yaz rüzgarı: ${topSummerWind?.name.split(' ')[0] ?? 'KD'} · Kış: ${topWinterWind?.name.split(' ')[0] ?? 'K'}`,
         accent: 'orange',
       },
       {

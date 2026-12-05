@@ -211,7 +211,18 @@ export function computeHygroThermalAndOrientation(
   let recommendedPorosityLabel = 'Orta Geçirgenlik (Yarı-Açık Avlulu veya Kademeli Kütle)';
   const hygroMassRules: string[] = [];
 
-  if (sumPsy.relativeHumidityPct >= 64 && city.seasons.summer.avgTempC >= 21) {
+  if (city.climateType === 'cold_mountain' || city.heatingDegreeDays >= 3000) {
+    humidityRegimeTitle = `Soğuk İklim & Kış Buhar Basıncı Rejimi (Kış RH %${winPsy.relativeHumidityPct}, HDD ${city.heatingDegreeDays})`;
+    thermalMassStrategyTitle = 'İçeride Yalıtılmış Termal Kütle + Maksimum Kütle Kompaktlığı';
+    recommendedTimeLagHours = { min: 7, max: 10 };
+    recommendedPorosityLabel = 'Kompakt Kütle Formu (Düşük S/V Oranı ≤ 0.34 — Minimum Isı Kaybı)';
+    hygroMassRules.push(
+      `Yüksek ısıtma yükü (HDD ${city.heatingDegreeDays}) ve kış yoğuşma riski nedeniyle kütle parçalanmamalı; dış yüzey/hacim oranı (S/V) minimumda tutulan kompakt kütle seçilmelidir.`
+    );
+    hygroMassRules.push(
+      `Güney cepheden alınan kış güneşini depolayacak iç termal kütle (döşeme/iç duvar), dıştan kesintisiz ısı yalıtımı ile korunmalıdır.`
+    );
+  } else if (sumPsy.relativeHumidityPct >= 64 && city.seasons.summer.avgTempC >= 21) {
     humidityRegimeTitle = `Yüksek Nemli İklim Rejimi (Yaz RH %${sumPsy.relativeHumidityPct}, Çiğ Noktası ${sumPsy.dewPointC}°C)`;
     thermalMassStrategyTitle = 'Hafif-Orta Termal Kütle + Rüzgar Geçirgen Ayrık Kütle';
     recommendedTimeLagHours = { min: 3, max: 6 };
@@ -238,17 +249,6 @@ export function computeHygroThermalAndOrientation(
     );
     hygroMassRules.push(
       `Avlu veya kütleler arası boşlukta su/bitki öğesi kullanımı düşük nemde buharlaşmalı serinleme (evaporative cooling) etkisini doğrudan artırır.`
-    );
-  } else if (city.climateType === 'cold_mountain' || city.heatingDegreeDays >= 3000) {
-    humidityRegimeTitle = `Soğuk İklim & Kış Buhar Basıncı Rejimi (Kış RH %${winPsy.relativeHumidityPct}, HDD ${city.heatingDegreeDays})`;
-    thermalMassStrategyTitle = 'İçeride Yalıtılmış Termal Kütle + Maksimum Kütle Kompaktlığı';
-    recommendedTimeLagHours = { min: 7, max: 10 };
-    recommendedPorosityLabel = 'Kompakt Kütle Formu (Düşük S/V Oranı ≤ 0.34 — Minimum Isı Kaybı)';
-    hygroMassRules.push(
-      `Yüksek ısıtma yükü (HDD ${city.heatingDegreeDays}) ve kış yoğuşma riski nedeniyle kütle parçalanmamalı; dış yüzey/hacim oranı (S/V) minimumda tutulan kompakt kütle seçilmelidir.`
-    );
-    hygroMassRules.push(
-      `Güney cepheden alınan kış güneşini depolayacak iç termal kütle (döşeme/iç duvar), dıştan kesintisiz ısı yalıtımı ile korunmalıdır.`
     );
   } else {
     humidityRegimeTitle = `Ilıman Geçiş Nem Rejimi (Yıllık Ort. RH %${annualAvgRhPct}, Yaz ΔT ${sumPsy.diurnalRangeC}°C)`;

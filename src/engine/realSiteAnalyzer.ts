@@ -672,7 +672,7 @@ export async function fetchVerifiedSiteBundle(
   const usgsUrl =
     `https://earthquake.usgs.gov/fdsnws/event/1/query?format=geojson` +
     `&latitude=${lat.toFixed(4)}&longitude=${lng.toFixed(4)}` +
-    `&maxradiuskm=120&minmagnitude=4.5&starttime=1970-01-01`;
+    `&maxradiuskm=100&minmagnitude=4.5&starttime=1970-01-01`;
 
   // ERA5 Otomatik Yeniden Deneme (Geçici HTTP 500/502/429 kesintilerine karşı 2 aşamalı esnek sorgu)
   const fetchEraWithRetry = async () => {
@@ -777,15 +777,23 @@ export async function fetchVerifiedSiteBundle(
     const wdArr: number[] = [];
     const radArr: number[] = [];
 
+    const safeNasa = (val: unknown, fallback: number): number => {
+      const n = Number(val);
+      return Number.isFinite(n) && n > -900 ? n : fallback;
+    };
+
     monthKeys.forEach((mk, mIdx) => {
-      const tm = Number(p.T2M?.[mk] ?? 15);
-      const tmax = Number(p.T2M_MAX?.[mk] ?? tm + 5);
-      const tmin = Number(p.T2M_MIN?.[mk] ?? tm - 5);
-      const rh = Number(p.RH2M?.[mk] ?? 60);
-      const wsKmh = Number(p.WS10M?.[mk] ?? 3.2) * 3.6;
-      const wd = Number(p.WD10M?.[mk] ?? 45);
-      const pr = Math.max(0, Number(p.PRECTOTCORR?.[mk] ?? 1.5));
-      const radMj = Math.max(2, Number(p.ALLSKY_SFC_SW_DWN?.[mk] ?? 4.2) * 3.6);
+      const tm = safeNasa(p.T2M?.[mk], 15);
+      const tmax = safeNasa(p.T2M_MAX?.[mk], tm + 5);
+      const tmin = safeNasa(p.T2M_MIN?.[mk], tm - 5);
+      const rh = Math.max(10, Math.min(100, safeNasa(p.RH2M?.[mk], 60)));
+      const wsKmh = Math.max(0.5, safeNasa(p.WS10M?.[mk], 3.2)) * 3.6;
+      const wd = safeNasa(p.WD10M?.[mk], 45);
+      const pr = Math.max(0, safeNasa(p.PRECTOTCORR?.[mk], 1.5));
+      // NASA POWER community=SB ALLSKY_SFC_SW_DWN değerini W/m² verir (1 W/m² = 0.0864 MJ/m²/gün);
+      // kWh/m²/gün (<=25) gelirse 1 kWh/m²/gün = 3.6 MJ/m²/gün.
+      const radRaw = safeNasa(p.ALLSKY_SFC_SW_DWN?.[mk], 180);
+      const radMj = Math.max(2, radRaw > 25 ? radRaw * 0.0864 : radRaw * 3.6);
       const mmStr = String(mIdx + 1).padStart(2, '0');
       for (let d = 1; d <= daysInMonth[mIdx]; d++) {
         timeArr.push(`${currentYear}-${mmStr}-${String(d).padStart(2, '0')}`);
@@ -1051,13 +1059,20 @@ export async function fetchVerifiedSiteBundle(
         ? `${dom.code} %${dom.frequencyPct} / ${second.code} %${second.frequencyPct}`
         : `${dom.name} (%${dom.frequencyPct})`;
 
-    const avgMjDay = avg(b.radMj); // MJ/m²/gün
+    const avgMjDay = avg(b.radMj); // MJ/m²/gün (yatay GHI)
     const seasonalPrecipPerYear = Math.round(sum(b.precip) / numYears);
     const avgRh = Math.round(avg(b.rh) || 60);
-    const peakTotalWm2 = Math.round(Math.min(960, Math.max(200, avgMjDay * 34)));
-    const diffuseRatio = Math.min(0.55, Math.max(0.16, (avgRh - 25) / 130));
-    const diffuseWm2 = Math.round(peakTotalWm2 * diffuseRatio);
-    const directWm2 = Math.round(peakTotalWm2 - diffuseWm2 * 0.5);
+    // Yatay GHI (MJ/m²/gün) -> öğle tepe yatay ışınımı (~1 MJ/m²/gün ≈ 36 W/m² tepe GHI)
+    const peakGhiWm2 = Math.min(960, Math.max(140, avgMjDay * 36));
+    const diffuseRatio = Math.min(0.62, Math.max(0.16, (avgRh - 22) / 115));
+    const diffuseWm2 = Math.round(peakGhiWm2 * diffuseRatio);
+    // Mevsimsel öğle güneş yüksekliğine göre yatay direkt bileşeni normal ışınıma (DNI) çevir: DNI = (GHI - DHI) / sin(alt)
+    const seasonDeclDeg = sKey === 'summer' ? 23.4 : sKey === 'winter' ? -23.4 : 0;
+    const noonAltDeg = Math.max(15, 90 - Math.abs(lat - seasonDeclDeg));
+    const sinAltNoon = Math.max(0.26, Math.sin((noonAltDeg * Math.PI) / 180));
+    const directWm2 = Math.round(
+      Math.min(940, Math.max(120, (peakGhiWm2 - diffuseWm2) / sinAltNoon))
+    );
 
     return {
       avgTempC: Number(avg(b.tMean).toFixed(1)),
@@ -1267,7 +1282,7 @@ export async function fetchVerifiedSiteBundle(
     const mag = eq.properties?.mag ?? 0;
     const coords = eq.geometry?.coordinates;
     if (!coords || coords.length < 2) continue;
-    const [qLng, qLat, qDepth = 10] = coords;
+    const [qLng, qLat] = coords;
     const dLatRad = ((qLat - lat) * Math.PI) / 180;
     const dLngRad = ((qLng - lng) * Math.PI) / 180;
     const a =
@@ -1279,9 +1294,10 @@ export async function fetchVerifiedSiteBundle(
     if (minQuakeDistKm === null || epiKm < minQuakeDistKm) {
       minQuakeDistKm = Math.round(epiKm);
     }
-    const rHyp = Math.hypot(epiKm, Math.max(5, qDepth ?? 10));
-    // Basitleştirilmiş Akdeniz/Türkiye kaya PGA azalım tahmini (g)
-    const log10PgaCmS2 = 1.65 + 0.52 * mag - 1.18 * Math.log10(rHyp + 7.5);
+    // Akkar & Bommer (2010) Avrupa / Türkiye kaya zemin (Vs30≥750 m/s) PGA azalım denklemi (cm/s² -> g)
+    const rJbEff = Math.hypot(epiKm, 7.5);
+    const log10PgaCmS2 =
+      1.435 + 0.749 * mag - 0.0652 * mag * mag + (-2.73 + 0.251 * mag) * Math.log10(rJbEff);
     const pgaG = Math.pow(10, log10PgaCmS2) / 981;
     if (pgaG > maxEmpiricalPgaG) maxEmpiricalPgaG = pgaG;
   }

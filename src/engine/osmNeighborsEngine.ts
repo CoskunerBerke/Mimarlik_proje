@@ -33,7 +33,12 @@ const OVERPASS_MIRRORS = [
   'https://overpass.private.coffee/api/interpreter',
 ];
 
-const osmCache = new Map<string, OsmContextResult>();
+interface OsmRawCacheEntry {
+  allBuildings: OsmBuildingFootprint[];
+  sourceName: string;
+}
+
+const osmRawCache = new Map<string, OsmRawCacheEntry>();
 
 function parseOsmHeightM(tags: Record<string, string> | undefined): {
   heightM: number;
@@ -105,8 +110,24 @@ export async function fetchOsmSurroundingBuildings(
   radiusM = 115
 ): Promise<OsmContextResult> {
   const cacheKey = `${lat.toFixed(4)}_${lng.toFixed(4)}_${radiusM}`;
-  const cached = osmCache.get(cacheKey);
-  if (cached) return cached;
+  const exclHalfW = parcelWidthM * 0.42;
+  const exclHalfD = parcelDepthM * 0.42;
+
+  const filterAndSortForParcel = (entry: OsmRawCacheEntry): OsmContextResult => {
+    const filtered = entry.allBuildings
+      .filter((b) => !(Math.abs(b.cx) < exclHalfW && Math.abs(b.cz) < exclHalfD))
+      .sort((a, b) => Math.hypot(a.cx, a.cz) - Math.hypot(b.cx, b.cz))
+      .slice(0, 110);
+    return {
+      buildings: filtered,
+      count: filtered.length,
+      sourceName: entry.sourceName,
+      status: filtered.length > 0 ? 'ok' : 'empty',
+    };
+  };
+
+  const cached = osmRawCache.get(cacheKey);
+  if (cached) return filterAndSortForParcel(cached);
 
   let rawJson: {
     elements?: Array<{
@@ -182,11 +203,9 @@ export async function fetchOsmSurroundingBuildings(
 
   const metersPerDegLat = 111320;
   const metersPerDegLon = 111320 * Math.cos((lat * Math.PI) / 180);
-  const exclHalfW = parcelWidthM * 0.42;
-  const exclHalfD = parcelDepthM * 0.42;
   const maxTerrainHalf = 86; // 180x180m 3D arazi bloğu içinde kalsın
 
-  const buildings: OsmBuildingFootprint[] = [];
+  const allBuildings: OsmBuildingFootprint[] = [];
 
   for (const el of rawJson.elements) {
     if (el.type !== 'way' || !el.nodes || el.nodes.length < 4 || !el.tags?.building) continue;
@@ -225,14 +244,8 @@ export async function fetchOsmSurroundingBuildings(
       continue;
     }
 
-    // Aktif çalışma parselinin merkezine denk gelen mevcut yapıları hariç tut
-    // (Kullanıcının kendi soyut kütleleriyle çakışmaması için)
-    if (Math.abs(cx) < exclHalfW && Math.abs(cz) < exclHalfD) {
-      continue;
-    }
-
     const { heightM, levels } = parseOsmHeightM(el.tags);
-    buildings.push({
+    allBuildings.push({
       id: el.id,
       points: pts,
       cx: Number(cx.toFixed(2)),
@@ -241,17 +254,12 @@ export async function fetchOsmSurroundingBuildings(
       levels,
       buildingTag: el.tags.building || 'yes',
     });
-
-    // Performans ve görsel netlik için en yakın 110 komşu yapı ile sınırla
-    if (buildings.length >= 110) break;
   }
 
-  const result: OsmContextResult = {
-    buildings,
-    count: buildings.length,
+  const rawEntry: OsmRawCacheEntry = {
+    allBuildings,
     sourceName: usedSource,
-    status: buildings.length > 0 ? 'ok' : 'empty',
   };
-  osmCache.set(cacheKey, result);
-  return result;
+  osmRawCache.set(cacheKey, rawEntry);
+  return filterAndSortForParcel(rawEntry);
 }

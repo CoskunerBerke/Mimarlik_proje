@@ -115,9 +115,9 @@ export const TS825_2024_LIMITS: Record<Ts825Zone2024, Ts825ZoneSpec> = {
     zone: 6,
     label: '6. İklim Bölgesi (Çok Soğuk / Doğu Anadolu)',
     hddRangeLabel: 'HDD ≥ 3.750',
-    uWallMax: 0.20,
-    uRoofMax: 0.15,
-    uFloorMax: 0.19,
+    uWallMax: 0.25,
+    uRoofMax: 0.20,
+    uFloorMax: 0.25,
     uWindowMax: 1.80,
     highGlazingUWindowMax: 1.60,
     solarFactorGLabel: 'g ≥ 0.55 (Pasif Güneş Kazançlı Low-E)',
@@ -335,14 +335,19 @@ export function calculateAssemblySummary(
     Math.min(14.5, Math.max(3.5, 2.8 + wallHeatCap / 82000 + effectiveWallInsR * 0.8)).toFixed(1)
   );
 
-  // İnşaat m² başına eşdeğer gömülü karbon (taşıyıcı + kabuk + çatı + bitişler)
+  // İnşaat m² başına eşdeğer gömülü karbon (gerçek duvar & çatı yalıtım kalınlıklarına ölçeklenmiş)
+  const insDefaultCm = Math.max(4, (insMat?.material.defaultThicknessM ?? 0.1) * 100);
+  const wallInsScale = recommendedInsulationThicknessCm / insDefaultCm;
+  const roofInsScale = recommendedRoofInsulationCm / insDefaultCm;
+  const insBaseCarbon = insMat?.totalCarbonKgM2 ?? 12;
+
   const strCarbon = (strMat?.totalCarbonKgM2 ?? 65) * 1.35;
   const envCarbon =
     ((wallMat?.totalCarbonKgM2 ?? 28) +
-      (insMat?.totalCarbonKgM2 ?? 12) +
+      insBaseCarbon * wallInsScale +
       (facMat?.totalCarbonKgM2 ?? 14)) *
     0.72;
-  const roofCarbon = (roofMat?.totalCarbonKgM2 ?? 18) * 0.35;
+  const roofCarbon = ((roofMat?.totalCarbonKgM2 ?? 18) + insBaseCarbon * roofInsScale) * 0.35;
   const grdCarbon = (grdMat?.totalCarbonKgM2 ?? 6) * 0.25;
   const mepFinishesFixed = 78; // Sabit cam, doğrama ve MEP payı (kgCO2e/m²)
 
